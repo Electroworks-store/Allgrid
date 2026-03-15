@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+/*
+ * Allgrid — Swiss-Minimalist Theme
+ *
+ * Tailwind CSS v4 uses CSS-first configuration.
+ * All design tokens live here via @theme — no tailwind.config.ts needed.
+ */
+@theme {
+  /* ── Color Palette ────────────────────────────── */
+  --color-background: #ffffff;
+  --color-foreground: #000000;
+  --color-border: #e4e4e7;
+  --color-muted: #f4f4f5;
+  --color-muted-foreground: #71717a;
+  --color-accent: #000000;
+  --color-accent-foreground: #ffffff;
+  --color-destructive: #dc2626;
+
+  /* ── Grid System ──────────────────────────────── */
+  --grid-columns: 12;
+  --grid-gap: 12px;
+  --grid-cell-size: 120px;
+
+  /* ── Geometry / Radii ─────────────────────────── */
+  --radius-sharp: 0px;
+  --radius-card: 4px;
+  --radius-pill: 9999px;
+
+  /* ── Typography (system Swiss stack) ──────────── */
+  --font-sans: "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
+
+  /* ── Shadows ──────────────────────────────────── */
+  --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+
+  /* ── Transitions ──────────────────────────────── */
+  --duration-fast: 120ms;
+  --duration-normal: 200ms;
+}
+
+/* ── Base Resets ────────────────────────────────── */
+*,
+*::before,
+*::after {
+  border-color: var(--color-border);
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#root {
+  min-height: 100dvh;
+}

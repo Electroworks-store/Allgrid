@@ -1,0 +1,48 @@
+// Allgrid MVP — Prisma Schema
+// ─────────────────────────────────────────────────────────────
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Users ───────────────────────────────────────────────────
+// Mirrors Firebase Auth UID. Minimal local record for FK usage.
+model User {
+  id        String   @id @default(cuid())
+  authId    String   @unique @map("auth_id")
+  email     String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+
+  artifacts Artifact[]
+
+  @@map("users")
+}
+
+// ─── Artifacts ───────────────────────────────────────────────
+// Each artifact = 1 image + metadata + grid coordinates.
+// Grid position columns: grid_x (1-based col), grid_y (1-based row),
+// span_w (column span), span_h (row span).
+model Artifact {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  title       String   @db.VarChar(255)
+  description String   @default("") @db.Text
+  imageUrl    String   @map("image_url") @db.Text
+  gridX       Int      @default(1) @map("grid_x")
+  gridY       Int      @default(1) @map("grid_y")
+  spanW       Int      @default(1) @map("span_w")
+  spanH       Int      @default(1) @map("span_h")
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("artifacts")
+}

@@ -1,0 +1,26 @@
+# Allgrid root
+node_modules
+.env
+.env.*
+!.env.example
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/*
+!.vscode/extensions.json
+.idea
+
+# Build outputs
+dist
+dist-ssr
+.vite
+
+# Firebase credentials — NEVER commit
+firebase-service-account.json
+
+# Misc
+*.log
+*.local

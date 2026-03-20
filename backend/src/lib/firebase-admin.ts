@@ -3,8 +3,8 @@ import { readFileSync, existsSync } from "fs";
 import { resolve } from "path";
 
 // Initialize Firebase Admin SDK.
-// Reads the service account JSON from backend/firebase-service-account.json
-// or from the FIREBASE_SERVICE_ACCOUNT_JSON env var (for deployed envs).
+// Priority: service account JSON file > env var JSON > project ID only.
+// verifyIdToken() works with just the project ID (uses Google's public keys).
 
 if (!admin.apps.length) {
   const saPath = resolve(process.cwd(), "firebase-service-account.json");
@@ -20,11 +20,18 @@ if (!admin.apps.length) {
       credential: admin.credential.cert(sa),
     });
   } else {
-    // Fallback — no credentials. JWT verification will fail gracefully.
-    console.warn(
-      "[allgrid] No Firebase service account found. Auth will reject all tokens.",
-    );
-    admin.initializeApp();
+    // No service account — initialize with just the project ID.
+    // This is enough for verifyIdToken() which uses Google's public keys.
+    const projectId = process.env["FIREBASE_PROJECT_ID"];
+    if (projectId) {
+      admin.initializeApp({ projectId });
+      console.log(`[squareshare] Firebase initialized with project ID: ${projectId}`);
+    } else {
+      console.warn(
+        "[squareshare] No Firebase credentials or project ID found. Set FIREBASE_PROJECT_ID in .env",
+      );
+      admin.initializeApp();
+    }
   }
 }
 

@@ -13,13 +13,20 @@ datasource db {
 // ─── Users ───────────────────────────────────────────────────
 // Mirrors Firebase Auth UID. Minimal local record for FK usage.
 model User {
-  id        String   @id @default(cuid())
-  authId    String   @unique @map("auth_id")
-  email     String   @unique
-  createdAt DateTime @default(now()) @map("created_at")
+  id                String   @id @default(cuid())
+  authId            String   @unique @map("auth_id")
+  email             String   @unique
+  username          String   @unique @default(dbgenerated("'user_' || substr(md5(random()::text), 1, 8)")) @db.VarChar(30)
+  profilePicUrl     String?  @map("profile_pic_url") @db.Text
+  usernameChangedAt DateTime? @map("username_changed_at")
+  isPublic          Boolean  @default(false) @map("is_public")
+  createdAt         DateTime @default(now()) @map("created_at")
 
-  artifacts Artifact[]
+  artifacts   Artifact[]
+  collections Collection[]
 
+  // Search: WHERE is_public = true AND username ILIKE ...
+  @@index([isPublic, username])
   @@map("users")
 }
 
@@ -28,21 +35,47 @@ model User {
 // Grid position columns: grid_x (1-based col), grid_y (1-based row),
 // span_w (column span), span_h (row span).
 model Artifact {
-  id          String   @id @default(cuid())
-  userId      String   @map("user_id")
-  title       String   @db.VarChar(255)
-  description String   @default("") @db.Text
-  imageUrl    String   @map("image_url") @db.Text
-  gridX       Int      @default(1) @map("grid_x")
-  gridY       Int      @default(1) @map("grid_y")
-  spanW       Int      @default(1) @map("span_w")
-  spanH       Int      @default(1) @map("span_h")
-  sortOrder   Int      @default(0) @map("sort_order")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id           String      @id @default(cuid())
+  userId       String      @map("user_id")
+  collectionId String?     @map("collection_id")
+  title        String      @db.VarChar(255)
+  description  String      @default("") @db.Text
+  imageUrl     String      @map("image_url") @db.Text
+  gridX        Int         @default(1) @map("grid_x")
+  gridY        Int         @default(1) @map("grid_y")
+  spanW        Int         @default(1) @map("span_w")
+  spanH        Int         @default(1) @map("span_h")
+  imgOffsetX   Float       @default(50) @map("img_offset_x")
+  imgOffsetY   Float       @default(50) @map("img_offset_y")
+  sortOrder    Int         @default(0) @map("sort_order")
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  collection Collection? @relation(fields: [collectionId], references: [id], onDelete: SetNull)
 
-  @@index([userId])
+  // Ownership listing: WHERE user_id = ? AND collection_id = ? ORDER BY sort_order
+  @@index([userId, collectionId])
+  @@index([userId, sortOrder])
   @@map("artifacts")
+}
+
+// ─── Collections ─────────────────────────────────────────────────
+model Collection {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  name      String   @db.VarChar(255)
+  isPublic  Boolean  @default(false) @map("is_public")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  artifacts Artifact[]
+
+  // Ownership listing: WHERE user_id = ? ORDER BY sort_order
+  // Search: WHERE is_public = true AND user_id = ?
+  @@index([userId, sortOrder])
+  @@index([isPublic, userId])
+  @@map("collections")
 }

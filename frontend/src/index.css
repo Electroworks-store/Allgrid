@@ -57,3 +57,106 @@ body {
 #root {
   min-height: 100dvh;
 }
+
+/* ── Grid loading spinner — animated square grid ─────────────────── */
+/* A 3×3 grid of squares that cascade-pulse, matching the SquareShare brand */
+
+@keyframes grid-cell-pulse {
+  0%, 100% {
+    transform: scale(0.6);
+    opacity: 0.15;
+  }
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  60% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.grid-loader {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  width: 100%;
+  height: 100%;
+}
+
+.grid-loader .cell {
+  background-color: currentColor;
+  border-radius: 1.5px;
+  animation: grid-cell-pulse 1.4s ease-in-out infinite;
+}
+
+/* Cascade delay — diagonal wave from top-left to bottom-right */
+.grid-loader .cell:nth-child(1) { animation-delay: 0s; }
+.grid-loader .cell:nth-child(2) { animation-delay: 0.1s; }
+.grid-loader .cell:nth-child(3) { animation-delay: 0.2s; }
+.grid-loader .cell:nth-child(4) { animation-delay: 0.1s; }
+.grid-loader .cell:nth-child(5) { animation-delay: 0.2s; }
+.grid-loader .cell:nth-child(6) { animation-delay: 0.3s; }
+.grid-loader .cell:nth-child(7) { animation-delay: 0.2s; }
+.grid-loader .cell:nth-child(8) { animation-delay: 0.3s; }
+.grid-loader .cell:nth-child(9) { animation-delay: 0.4s; }
+
+/* ── Button upload spinner (green line around a square) ── */
+.btn-upload-loader {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  position: relative;
+  overflow: hidden;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+.btn-upload-loader::before {
+  content: "";
+  position: absolute;
+  inset: -50%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0%,
+    transparent 55%,
+    #22c55e 80%,
+    #4ade80 100%
+  );
+  animation: border-flash-spin 1s linear infinite;
+}
+.btn-upload-loader::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  background: var(--color-foreground);
+  border-radius: 1.5px;
+}
+
+@keyframes border-flash-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes progress-bar {
+  0% { width: 0%; }
+  50% { width: 70%; }
+  90% { width: 95%; }
+  100% { width: 95%; }
+}
+.animate-progress-bar {
+  animation: progress-bar 8s ease-out forwards;
+}
+
+/* ── Mobile responsive sidebar ──────────────────── */
+@media (max-width: 768px) {
+  :root {
+    --grid-columns: 6;
+    --grid-gap: 6px;
+  }
+}
+
+@media (max-width: 480px) {
+  :root {
+    --grid-columns: 4;
+    --grid-gap: 4px;
+  }
+}

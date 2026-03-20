@@ -41,6 +41,8 @@ export interface Artifact {
   title: string;
   description: string;
   imageUrl: string;
+  imgOffsetX: number;
+  imgOffsetY: number;
   dateAdded: string; // ISO 8601
 }
 

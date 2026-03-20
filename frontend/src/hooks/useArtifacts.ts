@@ -16,7 +16,7 @@ import type { GridItem } from "../types";
 
 export const artifactKeys = {
   all: ["artifacts"] as const,
-  list: () => [...artifactKeys.all, "list"] as const,
+  list: (collectionId?: string | null) => [...artifactKeys.all, "list", collectionId ?? "all"] as const,
 };
 
 // ─── DTO ↔ View-State Mapping ──────────────────────────────────────
@@ -29,6 +29,8 @@ function dtoToGridItem(dto: ArtifactDTO): GridItem {
       title: dto.title,
       description: dto.description,
       imageUrl: dto.imageUrl,
+      imgOffsetX: dto.imgOffsetX ?? 50,
+      imgOffsetY: dto.imgOffsetY ?? 50,
       dateAdded: dto.createdAt,
     },
     position: {
@@ -53,15 +55,17 @@ function gridItemsToBatch(items: GridItem[]): BatchUpdateItem[] {
 
 // ─── Hooks ─────────────────────────────────────────────────────────
 
-/** Fetch all artifacts for the current user → GridItem[] */
-export function useArtifacts() {
+/** Fetch artifacts for the current user, optionally filtered by collection */
+export function useArtifacts(collectionId?: string | null) {
   return useQuery({
-    queryKey: artifactKeys.list(),
+    queryKey: artifactKeys.list(collectionId),
     queryFn: async () => {
-      const dtos = await artifactApi.list();
-      return dtos.map(dtoToGridItem);
+      const dtos = await artifactApi.list(collectionId);
+      const sorted = [...dtos].sort((a, b) => a.sortOrder - b.sortOrder);
+      return sorted.map(dtoToGridItem);
     },
     staleTime: 30_000,
+    placeholderData: (prev) => prev,
   });
 }
 
@@ -73,7 +77,8 @@ export function useCreateArtifact() {
     mutationFn: (payload: CreateArtifactPayload) =>
       artifactApi.create(payload),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: artifactKeys.list() });
+      // Invalidate all artifact lists (any collection filter)
+      void qc.invalidateQueries({ queryKey: artifactKeys.all });
     },
   });
 }
@@ -89,7 +94,7 @@ export function useUpdateArtifact() {
     }: UpdateArtifactPayload & { id: string }) =>
       artifactApi.update(id, payload),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: artifactKeys.list() });
+      void qc.invalidateQueries({ queryKey: artifactKeys.all });
     },
   });
 }
@@ -103,24 +108,9 @@ export function useBatchUpdatePositions() {
     mutationFn: (items: GridItem[]) =>
       artifactApi.batchUpdate(gridItemsToBatch(items)),
 
-    // Optimistic update: write new positions to cache immediately
-    onMutate: async (items) => {
-      await qc.cancelQueries({ queryKey: artifactKeys.list() });
-      const previous = qc.getQueryData<GridItem[]>(artifactKeys.list());
-      qc.setQueryData<GridItem[]>(artifactKeys.list(), items);
-      return { previous };
-    },
-
-    // Rollback on error
-    onError: (_err, _items, context) => {
-      if (context?.previous) {
-        qc.setQueryData(artifactKeys.list(), context.previous);
-      }
-    },
-
     // Always refetch to ensure consistency
     onSettled: () => {
-      void qc.invalidateQueries({ queryKey: artifactKeys.list() });
+      void qc.invalidateQueries({ queryKey: artifactKeys.all });
     },
   });
 }
@@ -132,7 +122,7 @@ export function useDeleteArtifact() {
   return useMutation({
     mutationFn: (id: string) => artifactApi.remove(id),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: artifactKeys.list() });
+      void qc.invalidateQueries({ queryKey: artifactKeys.all });
     },
   });
 }

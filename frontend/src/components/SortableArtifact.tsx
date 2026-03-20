@@ -1,41 +1,43 @@
-import { useSortable } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
+import { useDraggable } from "@dnd-kit/core";
 import type { GridItem } from "@/types";
 import { ArtifactCard } from "./ArtifactCard";
 
-interface SortableArtifactProps {
+interface DraggableArtifactProps {
   item: GridItem;
   onSpanChange: (itemId: string, colSpan: number, rowSpan: number) => void;
   onDelete: (itemId: string) => void;
+  onImageOffsetChange?: (itemId: string, offsetX: number, offsetY: number) => void;
+  onOpenDetail?: (item: GridItem) => void;
 }
 
 /**
- * Wrapper that makes an ArtifactCard draggable via dnd-kit's useSortable.
- * Placed on the CSS Grid via inline gridColumn / gridRow.
+ * Wrapper that makes an ArtifactCard draggable via dnd-kit.
+ * Uses explicit CSS Grid placement from position data.
+ * During drag, item dims and the DragOverlay shows the floating card.
  */
-export function SortableArtifact({
+export function DraggableArtifact({
   item,
   onSpanChange,
   onDelete,
-}: SortableArtifactProps) {
+  onImageOffsetChange,
+  onOpenDetail,
+}: DraggableArtifactProps) {
   const {
     attributes,
     listeners,
     setNodeRef,
-    transform,
-    transition,
     isDragging,
-  } = useSortable({ id: item.id });
+  } = useDraggable({ id: item.id, data: item });
 
   const { col, row, colSpan, rowSpan } = item.position;
 
   const style: React.CSSProperties = {
     gridColumn: `${col} / span ${colSpan}`,
     gridRow: `${row} / span ${rowSpan}`,
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.4 : 1,
-    zIndex: isDragging ? 50 : "auto",
+    opacity: isDragging ? 0.25 : 1,
+    zIndex: 1,
+    cursor: isDragging ? "grabbing" : "grab",
+    transition: isDragging ? "none" : "opacity 200ms ease",
   };
 
   return (
@@ -44,7 +46,12 @@ export function SortableArtifact({
         item={item}
         onSpanChange={onSpanChange}
         onDelete={onDelete}
+        onImageOffsetChange={onImageOffsetChange}
+        onOpenDetail={onOpenDetail}
       />
     </div>
   );
 }
+
+// Re-export for backwards compatibility
+export { DraggableArtifact as SortableArtifact };

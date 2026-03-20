@@ -15,6 +15,7 @@ export const MAX_SPAN_H = 12;
 export interface ArtifactDTO {
   id: string;
   userId: string;
+  collectionId: string | null;
   title: string;
   description: string;
   imageUrl: string;
@@ -22,6 +23,8 @@ export interface ArtifactDTO {
   gridY: number;
   spanW: number;
   spanH: number;
+  imgOffsetX: number;
+  imgOffsetY: number;
   sortOrder: number;
   createdAt: string; // ISO 8601
   updatedAt: string; // ISO 8601
@@ -32,6 +35,7 @@ export interface CreateArtifactBody {
   title: string;
   description?: string;
   imageUrl: string;
+  collectionId?: string;
   gridX?: number;
   gridY?: number;
   spanW?: number;
@@ -47,6 +51,8 @@ export interface UpdateArtifactBody {
   gridY?: number;
   spanW?: number;
   spanH?: number;
+  imgOffsetX?: number;
+  imgOffsetY?: number;
   sortOrder?: number;
 }
 
@@ -79,4 +85,15 @@ export interface ApiError {
 export interface AuthPayload {
   uid: string;    // Firebase Auth UID
   email: string;
+}
+
+// ─── User ──────────────────────────────────────────────────────────
+
+export interface UserDTO {
+  id: string;
+  username: string;
+  email: string;
+  profilePicUrl: string | null;
+  isPublic: boolean;
+  createdAt: string;
 }

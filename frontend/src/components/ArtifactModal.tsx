@@ -1,53 +1,83 @@
 import { useState, useRef, type FormEvent } from "react";
-import { X, Upload } from "lucide-react";
+import { X, Upload, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ImageCropper } from "./ImageCropper";
 
 interface ArtifactModalProps {
-  onSubmit: (title: string, description: string, imageUrl: string) => void;
+  onSubmit: (title: string, description: string, imageUrl: string, colSpan: number, rowSpan: number) => void;
   onClose: () => void;
+  gridCols?: number;
+  uploading?: boolean;
+  /** Error message from a failed upload (e.g. moderation rejection) */
+  uploadError?: string | null;
 }
 
 /**
- * ArtifactModal — Minimalist form for adding a new artifact.
+ * ArtifactModal — Form for adding a new artifact with grid-based image cropping.
  *
- * For the MVP, the image is loaded via a local file input and
- * rendered as a preview using a local object URL. In production
- * this will upload to S3 via presigned URL.
+ * After uploading an image, users can crop it along a grid overlay
+ * that matches the real artifact grid. The crop selection determines
+ * both the visible image area and the artifact's grid span size.
  */
-export function ArtifactModal({ onSubmit, onClose }: ArtifactModalProps) {
+export function ArtifactModal({ onSubmit, onClose, gridCols = 12, uploading = false, uploadError }: ArtifactModalProps) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  // Raw uploaded image (before crop)
+  const [rawImageUrl, setRawImageUrl] = useState<string | null>(null);
+  // Cropped result
+  const [croppedUrl, setCroppedUrl] = useState<string | null>(null);
+  const [spanW, setSpanW] = useState(2);
+  const [spanH, setSpanH] = useState(2);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      // Revoke previous preview to prevent memory leaks
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(URL.createObjectURL(file));
+      const reader = new FileReader();
+      reader.onload = () => {
+        setRawImageUrl(reader.result as string);
+        setCroppedUrl(null); // reset any previous crop
+      };
+      reader.readAsDataURL(file);
     }
+  };
+
+  const handleCrop = (dataUrl: string, colSpan: number, rowSpan: number) => {
+    setCroppedUrl(dataUrl);
+    setSpanW(colSpan);
+    setSpanH(rowSpan);
+  };
+
+  const handleResetImage = () => {
+    setRawImageUrl(null);
+    setCroppedUrl(null);
+    if (fileRef.current) fileRef.current.value = "";
   };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
 
-    // Use preview URL for local demo; will be replaced with S3 URL
+    // Always upload the raw (uncropped) image so the user can pan/reposition later.
+    // The crop selection only determines the artifact's grid span size.
     const imageUrl =
-      previewUrl ?? `https://placehold.co/480x480/000/fff?text=${encodeURIComponent(title)}`;
-    onSubmit(title.trim(), description.trim(), imageUrl);
+      rawImageUrl ?? `https://placehold.co/480x480/000/fff?text=${encodeURIComponent(title)}`;
+    onSubmit(title.trim(), description.trim(), imageUrl, spanW, spanH);
   };
 
   return (
     // Backdrop
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40"
+      className="fixed inset-0 z-50 overflow-y-auto bg-foreground/40"
       onClick={onClose}
     >
+      <div className="flex min-h-full items-center justify-center p-4">
       {/* Modal */}
       <div
-        className="relative w-full max-w-md rounded-[--radius-card] border border-border bg-background p-6 shadow-lg"
+        className={cn(
+          "relative w-full rounded-[--radius-card] border border-border bg-background p-6 shadow-lg",
+          rawImageUrl && !croppedUrl ? "max-w-2xl" : "max-w-md",
+        )}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close */}
@@ -64,30 +94,56 @@ export function ArtifactModal({ onSubmit, onClose }: ArtifactModalProps) {
         </h2>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          {/* Image upload */}
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className={cn(
-              "flex h-40 w-full items-center justify-center overflow-hidden",
-              "rounded-[--radius-card] border-2 border-dashed border-border",
-              "transition-colors duration-[--duration-fast] hover:border-foreground/30",
-              previewUrl ? "p-0" : "p-4",
-            )}
-          >
-            {previewUrl ? (
-              <img
-                src={previewUrl}
-                alt="Preview"
-                className="h-full w-full object-cover"
-              />
-            ) : (
+          {/* Image upload / crop */}
+          {rawImageUrl && !croppedUrl ? (
+            /* Cropper mode — image uploaded, awaiting crop selection */
+            <ImageCropper
+              imageUrl={rawImageUrl}
+              gridCols={gridCols}
+              onCrop={handleCrop}
+              onReset={handleResetImage}
+            />
+          ) : croppedUrl ? (
+            /* Crop confirmed — show preview with option to re-crop */
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setCroppedUrl(null)}
+                className={cn(
+                  "flex w-full items-center justify-center overflow-hidden",
+                  "rounded-[--radius-card] border-2 border-dashed border-border",
+                  "transition-colors duration-[--duration-fast] hover:border-foreground/30",
+                )}
+                style={{ aspectRatio: `${spanW} / ${spanH}`, maxHeight: "240px" }}
+              >
+                <img
+                  src={croppedUrl}
+                  alt="Cropped preview"
+                  className="h-full w-full object-cover"
+                />
+              </button>
+              <span className="mt-1 block text-center text-xs text-muted-foreground">
+                {spanW}×{spanH} — click to re-crop
+              </span>
+            </div>
+          ) : (
+            /* No image yet — upload prompt */
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className={cn(
+                "flex h-32 w-full items-center justify-center overflow-hidden sm:h-40",
+                "rounded-[--radius-card] border-2 border-dashed border-border",
+                "transition-colors duration-[--duration-fast] hover:border-foreground/30",
+                "p-4",
+              )}
+            >
               <div className="flex flex-col items-center gap-2 text-muted-foreground">
                 <Upload size={24} />
                 <span className="text-sm">Click to upload image</span>
               </div>
-            )}
-          </button>
+            </button>
+          )}
           <input
             ref={fileRef}
             type="file"
@@ -123,20 +179,36 @@ export function ArtifactModal({ onSubmit, onClose }: ArtifactModalProps) {
             )}
           />
 
+          {/* Moderation rejection feedback */}
+          {uploadError && (
+            <div className="flex items-start gap-2 rounded-[--radius-card] border border-destructive/30 bg-destructive/5 px-3 py-2.5">
+              <AlertCircle size={16} className="mt-0.5 shrink-0 text-destructive" />
+              <p className="text-sm text-destructive">{uploadError}</p>
+            </div>
+          )}
+
           {/* Submit */}
           <button
             type="submit"
-            disabled={!title.trim()}
+            disabled={!title.trim() || uploading}
             className={cn(
-              "w-full rounded-[--radius-pill] bg-foreground px-5 py-2.5",
+              "relative flex w-full items-center justify-center gap-2 rounded-[--radius-pill] bg-foreground px-5 py-2.5",
               "text-sm font-medium text-accent-foreground",
               "transition-opacity hover:opacity-80",
               "disabled:cursor-not-allowed disabled:opacity-40",
             )}
           >
-            Add to Grid
+            {uploading ? (
+              <>
+                <span>Uploading</span>
+                <span className="btn-upload-loader" />
+              </>
+            ) : (
+              "Add to Grid"
+            )}
           </button>
         </form>
+      </div>
       </div>
     </div>
   );

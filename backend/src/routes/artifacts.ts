@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../middleware/auth.js";
+import { ensureUser } from "../lib/ensure-user.js";
 import {
   createArtifactSchema,
   updateArtifactSchema,
@@ -9,6 +10,8 @@ import {
 } from "../validation/artifact.js";
 import { GRID_COLUMNS } from "../types/index.js";
 import type { ArtifactDTO, ApiResponse, ApiError } from "../types/index.js";
+import { moderateImage, moderateText } from "../middleware/moderation.js";
+import { uploadBase64, deleteStorageFile } from "../lib/supabase.js";
 
 const router = Router();
 
@@ -22,17 +25,16 @@ router.get("/", async (req: Request, res: Response<ApiResponse<ArtifactDTO[]> | 
   const userId = req.user!.uid;
 
   // Ensure user record exists (upsert on first request)
-  await prisma.user.upsert({
-    where: { authId: userId },
-    update: {},
-    create: {
-      authId: userId,
-      email: req.user!.email,
-    },
-  });
+  await ensureUser(userId, req.user!.email);
+
+  // Optional collection filter
+  const collectionId = typeof req.query.collectionId === "string" ? req.query.collectionId : undefined;
 
   const artifacts = await prisma.artifact.findMany({
-    where: { user: { authId: userId } },
+    where: {
+      user: { authId: userId },
+      ...(collectionId ? { collectionId } : {}),
+    },
     orderBy: { sortOrder: "asc" },
   });
 
@@ -43,49 +45,63 @@ router.get("/", async (req: Request, res: Response<ApiResponse<ArtifactDTO[]> | 
 // ─── POST /api/artifacts ───────────────────────────────────────────
 // Create a new artifact with image URL and grid coordinates.
 
-router.post("/", async (req: Request, res: Response<ApiResponse<ArtifactDTO> | ApiError>) => {
-  const parsed = createArtifactSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({
-      success: false,
-      error: "Validation failed",
-      details: parsed.error.flatten(),
+router.post("/", moderateImage, moderateText, async (req: Request, res: Response<ApiResponse<ArtifactDTO> | ApiError>) => {
+  try {
+    const parsed = createArtifactSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: "Validation failed",
+        details: parsed.error.flatten(),
+      });
+      return;
+    }
+
+    const userId = req.user!.uid;
+    const body = parsed.data;
+
+    // Resolve internal user ID
+    const user = await ensureUser(userId, req.user!.email);
+
+    // Assign next sort order
+    const maxSort = await prisma.artifact.aggregate({
+      where: { userId: user.id },
+      _max: { sortOrder: true },
     });
-    return;
+    const nextSort = (maxSort._max.sortOrder ?? -1) + 1;
+
+    // Upload base64 image to Supabase Storage if it's a data-URL
+    let finalImageUrl = body.imageUrl;
+    if (finalImageUrl.startsWith("data:image/")) {
+      try {
+        finalImageUrl = await uploadBase64(finalImageUrl, "artifacts", user.id);
+      } catch (err) {
+        console.error("[artifacts] Image upload failed:", err);
+        res.status(500).json({ success: false, error: "Image upload failed" });
+        return;
+      }
+    }
+
+    const artifact = await prisma.artifact.create({
+      data: {
+        userId: user.id,
+        title: body.title,
+        description: body.description,
+        imageUrl: finalImageUrl,
+        collectionId: body.collectionId ?? null,
+        gridX: body.gridX,
+        gridY: body.gridY,
+        spanW: body.spanW,
+        spanH: body.spanH,
+        sortOrder: nextSort,
+      },
+    });
+
+    res.status(201).json({ success: true, data: toDTO(artifact) });
+  } catch (err) {
+    console.error("[artifacts] POST / failed:", err);
+    res.status(500).json({ success: false, error: "Internal server error" });
   }
-
-  const userId = req.user!.uid;
-  const body = parsed.data;
-
-  // Resolve internal user ID
-  const user = await prisma.user.upsert({
-    where: { authId: userId },
-    update: {},
-    create: { authId: userId, email: req.user!.email },
-  });
-
-  // Assign next sort order
-  const maxSort = await prisma.artifact.aggregate({
-    where: { userId: user.id },
-    _max: { sortOrder: true },
-  });
-  const nextSort = (maxSort._max.sortOrder ?? -1) + 1;
-
-  const artifact = await prisma.artifact.create({
-    data: {
-      userId: user.id,
-      title: body.title,
-      description: body.description,
-      imageUrl: body.imageUrl,
-      gridX: body.gridX,
-      gridY: body.gridY,
-      spanW: body.spanW,
-      spanH: body.spanH,
-      sortOrder: nextSort,
-    },
-  });
-
-  res.status(201).json({ success: true, data: toDTO(artifact) });
 });
 
 // ─── PATCH /api/artifacts/batch ────────────────────────────────────
@@ -148,7 +164,7 @@ router.patch("/batch", async (req: Request, res: Response<ApiResponse<{ updated:
 // ─── PATCH /api/artifacts/:id ──────────────────────────────────────
 // Update a single artifact's metadata, coordinates, or dimensions.
 
-router.patch("/:id", async (req: Request, res: Response<ApiResponse<ArtifactDTO> | ApiError>) => {
+router.patch("/:id", moderateText, async (req: Request, res: Response<ApiResponse<ArtifactDTO> | ApiError>) => {
   const params = artifactIdParam.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ success: false, error: "Invalid artifact ID" });
@@ -189,17 +205,30 @@ router.patch("/:id", async (req: Request, res: Response<ApiResponse<ArtifactDTO>
     return;
   }
 
+  // Upload new image to storage if provided as base64
+  let newImageUrl = body.imageUrl;
+  if (newImageUrl !== undefined && newImageUrl.startsWith("data:image/")) {
+    try {
+      newImageUrl = await uploadBase64(newImageUrl, "artifacts", existing.userId);
+    } catch {
+      res.status(500).json({ success: false, error: "Image upload failed" });
+      return;
+    }
+  }
+
   const updated = await prisma.artifact.update({
     where: { id },
     data: {
       ...(body.title !== undefined && { title: body.title }),
       ...(body.description !== undefined && { description: body.description }),
-      ...(body.imageUrl !== undefined && { imageUrl: body.imageUrl }),
+      ...(newImageUrl !== undefined && { imageUrl: newImageUrl }),
       ...(body.gridX !== undefined && { gridX: body.gridX }),
       ...(body.gridY !== undefined && { gridY: body.gridY }),
       ...(body.spanW !== undefined && { spanW: body.spanW }),
       ...(body.spanH !== undefined && { spanH: body.spanH }),
       ...(body.sortOrder !== undefined && { sortOrder: body.sortOrder }),
+      ...(body.imgOffsetX !== undefined && { imgOffsetX: body.imgOffsetX }),
+      ...(body.imgOffsetY !== undefined && { imgOffsetY: body.imgOffsetY }),
     },
   });
 
@@ -227,6 +256,9 @@ router.delete("/:id", async (req: Request, res: Response<ApiResponse<{ deleted: 
     return;
   }
 
+  // Clean up storage file if it's a Supabase URL
+  deleteStorageFile(existing.imageUrl).catch(() => {});
+
   await prisma.artifact.delete({ where: { id } });
 
   res.json({ success: true, data: { deleted: id } });
@@ -237,6 +269,7 @@ router.delete("/:id", async (req: Request, res: Response<ApiResponse<{ deleted: 
 function toDTO(artifact: {
   id: string;
   userId: string;
+  collectionId: string | null;
   title: string;
   description: string;
   imageUrl: string;
@@ -244,6 +277,8 @@ function toDTO(artifact: {
   gridY: number;
   spanW: number;
   spanH: number;
+  imgOffsetX: number;
+  imgOffsetY: number;
   sortOrder: number;
   createdAt: Date;
   updatedAt: Date;
@@ -251,6 +286,7 @@ function toDTO(artifact: {
   return {
     id: artifact.id,
     userId: artifact.userId,
+    collectionId: artifact.collectionId,
     title: artifact.title,
     description: artifact.description,
     imageUrl: artifact.imageUrl,
@@ -258,6 +294,8 @@ function toDTO(artifact: {
     gridY: artifact.gridY,
     spanW: artifact.spanW,
     spanH: artifact.spanH,
+    imgOffsetX: artifact.imgOffsetX,
+    imgOffsetY: artifact.imgOffsetY,
     sortOrder: artifact.sortOrder,
     createdAt: artifact.createdAt.toISOString(),
     updatedAt: artifact.updatedAt.toISOString(),

@@ -9,14 +9,30 @@ const PORT = parseInt(process.env["PORT"] ?? "3001", 10);
 
 // ─── Global Middleware ─────────────────────────────────────────────
 
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      imgSrc: ["'self'", "data:", "https:", "https://tmigkpzogbtwfsifxbvi.supabase.co"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+    },
+  },
+}));
 app.use(
   cors({
-    origin: process.env["CORS_ORIGIN"] ?? "http://localhost:5173",
+    origin: (origin, callback) => {
+      // Allow requests from any localhost port (Vite picks a free port)
+      if (!origin || /^https?:\/\/localhost(:\d+)?$/.test(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error("Not allowed by CORS"));
+      }
+    },
     credentials: true,
   }),
 );
-app.use(express.json({ limit: "2mb" }));
+app.use(express.json({ limit: "5mb" }));
 
 // ─── Health Check ──────────────────────────────────────────────────
 

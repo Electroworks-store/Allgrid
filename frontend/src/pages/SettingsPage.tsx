@@ -1,9 +1,16 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
+import { userApi } from "@/services/api";
+import { CheckCircle2, XCircle, Camera } from "lucide-react";
+import { ProfilePicCropModal } from "./ProfilePage";
+import { useToast } from "@/components/Toast";
 
 interface SettingsPageProps {
   userEmail: string;
   onLogout: () => void;
+  initialTab?: Tab;
+  cachedUsername?: string | null;
+  cachedProfilePic?: string | null;
 }
 
 const TABS = [
@@ -14,26 +21,33 @@ const TABS = [
   "Security",
   "Help",
   "Advanced",
+  "Community Guidelines",
+  "Privacy Policy",
 ] as const;
 
 type Tab = (typeof TABS)[number];
 
-export function SettingsPage({ userEmail, onLogout }: SettingsPageProps) {
-  const [activeTab, setActiveTab] = useState<Tab>("Profile");
+export function SettingsPage({ userEmail, onLogout, initialTab, cachedUsername, cachedProfilePic }: SettingsPageProps) {
+  const [activeTab, setActiveTab] = useState<Tab>(initialTab ?? "Profile");
+
+  // Sync when parent changes initialTab
+  useEffect(() => {
+    if (initialTab) setActiveTab(initialTab);
+  }, [initialTab]);
 
   return (
-    <div className="w-full px-8 py-10">
-      <h1 className="mb-8 text-3xl font-bold tracking-tight">Settings</h1>
+    <div className="w-full px-4 py-6 sm:px-8 sm:py-10">
+      <h1 className="mb-6 text-2xl font-bold tracking-tight sm:mb-8 sm:text-3xl">Settings</h1>
 
       {/* ── Tab bar ──────────────────────────── */}
       <div className="border-b border-border">
-        <nav className="-mb-px flex gap-8">
+        <nav className="-mb-px flex gap-1 overflow-x-auto sm:gap-8">
           {TABS.map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
               className={cn(
-                "whitespace-nowrap pb-3 text-sm font-medium transition-colors",
+                "whitespace-nowrap px-2 pb-3 text-xs font-medium transition-colors sm:px-0 sm:text-sm",
                 activeTab === tab
                   ? "border-b-2 border-foreground text-foreground"
                   : "text-muted-foreground hover:text-foreground",
@@ -48,7 +62,7 @@ export function SettingsPage({ userEmail, onLogout }: SettingsPageProps) {
       {/* ── Tab content ─────────────────────── */}
       <div className="mt-8 max-w-2xl">
         {activeTab === "Profile" && (
-          <ProfileTab userEmail={userEmail} />
+          <ProfileTab userEmail={userEmail} cachedUsername={cachedUsername} cachedProfilePic={cachedProfilePic} />
         )}
         {activeTab === "Achievements" && <AchievementsTab />}
         {activeTab === "Appearance" && <AppearanceTab />}
@@ -58,6 +72,8 @@ export function SettingsPage({ userEmail, onLogout }: SettingsPageProps) {
         )}
         {activeTab === "Help" && <HelpTab />}
         {activeTab === "Advanced" && <AdvancedTab />}
+        {activeTab === "Community Guidelines" && <CommunityGuidelinesTab />}
+        {activeTab === "Privacy Policy" && <PrivacyPolicyTab />}
       </div>
     </div>
   );
@@ -163,33 +179,178 @@ function SaveButton({ onClick, label = "Save changes" }: { onClick: () => void; 
 
 // ─── Profile Tab ───────────────────────────────────────────────────
 
-function ProfileTab({ userEmail }: { userEmail: string }) {
-  const [displayName, setDisplayName] = useState("");
-  const [bio, setBio] = useState("");
+function ProfileTab({ userEmail, cachedUsername, cachedProfilePic }: { userEmail: string; cachedUsername?: string | null; cachedProfilePic?: string | null }) {
+  const { toast } = useToast();
+  const [currentUsername, setCurrentUsername] = useState(cachedUsername ?? "");
+  const [newUsername, setNewUsername] = useState(cachedUsername ?? "");
+  const [profilePic, setProfilePic] = useState<string | null>(cachedProfilePic ?? null);
+  const [rawPicForCrop, setRawPicForCrop] = useState<string | null>(null);
+  const [cropModalOpen, setCropModalOpen] = useState(false);
+  const [usernameStatus, setUsernameStatus] = useState<"idle" | "checking" | "available" | "taken">("idle");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // Only fetch from API if no cached data was provided
+  useEffect(() => {
+    if (cachedUsername && cachedUsername.length > 0) return;
+    userApi.me().then((u) => {
+      setCurrentUsername(u.username);
+      setNewUsername(u.username);
+      if (u.profilePicUrl) setProfilePic(u.profilePicUrl);
+    }).catch(() => {});
+  }, []);
+
+  const handlePicChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) { toast("Profile picture must be under 2 MB.", "error"); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const raw = reader.result as string;
+      setRawPicForCrop(raw);
+      setCropModalOpen(true);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  };
+
+  const handleCropSave = async (croppedDataUrl: string) => {
+    setCropModalOpen(false);
+    setProfilePic(croppedDataUrl);
+    try { await userApi.updateProfilePic(croppedDataUrl); } catch {}
+  };
+
+  useEffect(() => {
+    if (!newUsername || newUsername === currentUsername || newUsername.length < 3 || !/^[a-zA-Z0-9_]{3,30}$/.test(newUsername)) {
+      setUsernameStatus("idle");
+      return;
+    }
+    setUsernameStatus("checking");
+    const timer = setTimeout(async () => {
+      try {
+        const res = await userApi.checkUsername(newUsername);
+        setUsernameStatus(res.available ? "available" : "taken");
+      } catch {
+        setUsernameStatus("idle");
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [newUsername, currentUsername]);
+
+  const handleSave = async () => {
+    if (newUsername === currentUsername) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      const isFirstTime = currentUsername.startsWith("user_") && currentUsername.length === 13;
+      if (isFirstTime) {
+        await userApi.setUsername(newUsername);
+      } else {
+        await userApi.updateUsername(newUsername);
+      }
+      setCurrentUsername(newUsername);
+      setMessage({ type: "success", text: "Username updated!" });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to update username.";
+      setMessage({ type: "error", text: msg });
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <>
       <SectionHeading>Profile</SectionHeading>
+
+      {/* Profile picture */}
+      <div className="mb-6 flex items-center gap-4">
+        <button
+          type="button"
+          onClick={() => {
+            if (rawPicForCrop || profilePic) {
+              setCropModalOpen(true);
+            } else {
+              fileRef.current?.click();
+            }
+          }}
+          className="group relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted ring-2 ring-border transition-all hover:ring-foreground/30"
+        >
+          {profilePic ? (
+            <img src={profilePic} alt="Profile" className="h-full w-full object-cover" />
+          ) : (
+            <span className="text-lg font-semibold text-muted-foreground">
+              {(currentUsername || userEmail).slice(0, 2).toUpperCase()}
+            </span>
+          )}
+          <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity group-hover:opacity-100">
+            <Camera size={16} className="text-white" />
+          </div>
+        </button>
+        <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handlePicChange} />
+        <div className="text-sm text-muted-foreground">Click to edit profile picture</div>
+      </div>
+
+      {/* Profile pic crop modal */}
+      {cropModalOpen && (rawPicForCrop || profilePic) && (
+        <ProfilePicCropModal
+          src={(rawPicForCrop || profilePic)!}
+          onSave={handleCropSave}
+          onClose={() => setCropModalOpen(false)}
+          onUploadNew={() => {
+            setCropModalOpen(false);
+            fileRef.current?.click();
+          }}
+        />
+      )}
+
       <FieldGroup label="Email">
         <TextInput value={userEmail} onChange={() => {}} disabled />
       </FieldGroup>
-      <FieldGroup label="Display name">
-        <TextInput
-          value={displayName}
-          onChange={setDisplayName}
-          placeholder="How you appear to others"
-        />
+      <FieldGroup label="Username">
+        <div className="relative">
+          <input
+            type="text"
+            value={newUsername}
+            onChange={(e) => setNewUsername(e.target.value)}
+            maxLength={30}
+            className={cn(
+              "h-10 w-full rounded-[--radius-card] border bg-background px-3 pr-10 text-sm outline-none transition-colors focus:border-foreground",
+              usernameStatus === "available" && "border-green-500",
+              usernameStatus === "taken" && "border-destructive",
+              usernameStatus !== "available" && usernameStatus !== "taken" && "border-border",
+            )}
+          />
+          <div className="absolute right-3 top-1/2 -translate-y-1/2">
+            {usernameStatus === "checking" && (
+              <div className="h-4 w-4 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
+            )}
+            {usernameStatus === "available" && <CheckCircle2 size={16} className="text-green-500" />}
+            {usernameStatus === "taken" && <XCircle size={16} className="text-destructive" />}
+            {usernameStatus === "idle" && newUsername === currentUsername && currentUsername.length > 0 && (
+              <CheckCircle2 size={16} className="text-green-500" />
+            )}
+          </div>
+        </div>
+        <p className="mt-1 text-xs text-muted-foreground">
+          3-30 characters: letters, numbers, underscores. Can change once per month.
+        </p>
       </FieldGroup>
-      <FieldGroup label="Bio">
-        <textarea
-          value={bio}
-          onChange={(e) => setBio(e.target.value)}
-          placeholder="A short description about you"
-          rows={3}
-          className="w-full resize-none rounded-[--radius-card] border border-border bg-background px-3 py-2 text-sm outline-none transition-colors focus:border-foreground"
-        />
-      </FieldGroup>
-      <SaveButton onClick={() => {}} />
+      {message && (
+        <p className={cn(
+          "mb-4 text-sm",
+          message.type === "success" ? "text-green-500" : "text-destructive",
+        )}>
+          {message.text}
+        </p>
+      )}
+      <button
+        onClick={handleSave}
+        disabled={saving || newUsername === currentUsername || usernameStatus === "taken" || usernameStatus === "checking"}
+        className="mt-2 h-10 rounded-[--radius-card] bg-foreground px-5 text-sm font-medium text-accent-foreground transition-all duration-[--duration-fast] hover:opacity-90 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
+      >
+        {saving ? "Saving..." : "Save changes"}
+      </button>
     </>
   );
 }
@@ -340,9 +501,21 @@ function AppearanceTab() {
 // ─── Notifications Tab ─────────────────────────────────────────────
 
 function NotificationsTab() {
-  const [emailNotifs, setEmailNotifs] = useState(true);
-  const [weeklyDigest, setWeeklyDigest] = useState(false);
-  const [achievementAlerts, setAchievementAlerts] = useState(true);
+  const [emailNotifs, setEmailNotifs] = useState(
+    () => localStorage.getItem("ss-notif-email") !== "false",
+  );
+  const [weeklyDigest, setWeeklyDigest] = useState(
+    () => localStorage.getItem("ss-notif-digest") === "true",
+  );
+  const [achievementAlerts, setAchievementAlerts] = useState(
+    () => localStorage.getItem("ss-notif-achievements") !== "false",
+  );
+
+  const save = () => {
+    localStorage.setItem("ss-notif-email", String(emailNotifs));
+    localStorage.setItem("ss-notif-digest", String(weeklyDigest));
+    localStorage.setItem("ss-notif-achievements", String(achievementAlerts));
+  };
 
   return (
     <>
@@ -370,7 +543,7 @@ function NotificationsTab() {
           description="Get notified when you unlock new achievements"
         />
       </div>
-      <SaveButton onClick={() => {}} />
+      <SaveButton onClick={save} />
     </>
   );
 }
@@ -379,6 +552,25 @@ function NotificationsTab() {
 
 function SecurityTab({ onLogout }: { onLogout: () => void }) {
   const [currentPw, setCurrentPw] = useState("");
+  const [isPublic, setIsPublic] = useState(false);
+  const [privacyLoading, setPrivacyLoading] = useState(true);
+
+  useEffect(() => {
+    userApi.me().then((u) => {
+      setIsPublic(u.isPublic);
+      setPrivacyLoading(false);
+    }).catch(() => setPrivacyLoading(false));
+  }, []);
+
+  const togglePrivacy = async () => {
+    const next = !isPublic;
+    setIsPublic(next);
+    try {
+      await userApi.updatePrivacy(next);
+    } catch {
+      setIsPublic(!next); // revert on failure
+    }
+  };
   const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
   const [error, setError] = useState("");
@@ -436,6 +628,37 @@ function SecurityTab({ onLogout }: { onLogout: () => void }) {
         <p className="mb-3 text-sm text-destructive">{error}</p>
       )}
       <SaveButton onClick={handleChangePw} label="Update password" />
+
+      {/* ── Account privacy ───────────────────── */}
+      <div className="mt-10 border-t border-border pt-6">
+        <h3 className="mb-2 text-sm font-semibold">Account visibility</h3>
+        <p className="mb-4 text-sm text-muted-foreground">
+          When your account is public, other users can find you and your
+          public collections via search. Private accounts are hidden from search.
+        </p>
+        <button
+          onClick={togglePrivacy}
+          disabled={privacyLoading}
+          className={cn(
+            "flex items-center gap-3 rounded-[--radius-card] border px-4 py-3 text-sm font-medium transition-all duration-[--duration-fast]",
+            isPublic
+              ? "border-green-500/30 bg-green-500/10 text-green-500"
+              : "border-border text-muted-foreground hover:text-foreground",
+            privacyLoading && "opacity-50 cursor-not-allowed",
+          )}
+        >
+          <span className={cn(
+            "flex h-5 w-9 items-center rounded-full p-0.5 transition-colors",
+            isPublic ? "bg-green-500" : "bg-muted",
+          )}>
+            <span className={cn(
+              "h-4 w-4 rounded-full bg-white transition-transform",
+              isPublic ? "translate-x-4" : "translate-x-0",
+            )} />
+          </span>
+          {isPublic ? "Public — visible in search" : "Private — hidden from search"}
+        </button>
+      </div>
 
       <div className="mt-10 border-t border-border pt-6">
         <h3 className="mb-2 text-sm font-semibold">Sessions</h3>
@@ -604,6 +827,177 @@ function AdvancedTab() {
         {exportMsg && (
           <p className="mt-3 text-sm text-muted-foreground">{exportMsg}</p>
         )}
+      </div>
+    </>
+  );
+}
+
+// ─── Community Guidelines ──────────────────────────────────────────
+
+function CommunityGuidelinesTab() {
+  return (
+    <>
+      <SectionHeading>Community Guidelines</SectionHeading>
+
+      <div className="space-y-6 text-sm leading-relaxed text-muted-foreground">
+        <section>
+          <h3 className="mb-2 text-base font-semibold text-foreground">
+            The Rules of the Grid
+          </h3>
+          <p>
+            SquareShare is a minimalist digital archive — a place to collect,
+            organise, and display the things that matter to you. To keep the
+            grid clean and safe for everyone, every item uploaded to SquareShare
+            must follow the guidelines below.
+          </p>
+        </section>
+
+        <section>
+          <h3 className="mb-2 text-base font-semibold text-foreground">
+            What's Not Allowed
+          </h3>
+          <ul className="list-disc space-y-1.5 pl-5">
+            <li>
+              <strong>Nudity &amp; sexual content</strong> — Explicit or
+              suggestive imagery of any kind.
+            </li>
+            <li>
+              <strong>Graphic violence</strong> — Gore, graphic injury, or
+              content that glorifies violence.
+            </li>
+            <li>
+              <strong>Hate speech &amp; harassment</strong> — Slurs, threats,
+              or content targeting individuals or groups based on race,
+              ethnicity, religion, gender, sexual orientation, or disability.
+            </li>
+            <li>
+              <strong>Illegal items &amp; activity</strong> — Weapons, drugs,
+              counterfeit goods, or anything that promotes illegal activity.
+            </li>
+            <li>
+              <strong>Spam &amp; misleading content</strong> — Mass-uploaded
+              junk, scams, or deceptive artifacts.
+            </li>
+          </ul>
+        </section>
+
+        <section>
+          <h3 className="mb-2 text-base font-semibold text-foreground">
+            AI Moderation
+          </h3>
+          <p>
+            Every image uploaded to SquareShare is automatically analysed by our
+            AI moderation engine (powered by Google Gemini). The AI checks for
+            violations against the categories listed above and may reject an
+            upload before it reaches the grid. This process is instant,
+            automated, and exists solely to enforce these guidelines — the AI
+            does not store, learn from, or share your images.
+          </p>
+        </section>
+
+        <section>
+          <h3 className="mb-2 text-base font-semibold text-foreground">
+            Hardware Exception
+          </h3>
+          <p>
+            SquareShare is designed to archive physical and digital objects.
+            Images of real-world hardware — tools, electronics, mechanical
+            parts, collectibles — are always welcome, even if they look unusual.
+            The moderation engine is tuned to allow hardware photography.
+          </p>
+        </section>
+
+        <section>
+          <h3 className="mb-2 text-base font-semibold text-foreground">
+            Enforcement
+          </h3>
+          <p>
+            Violations may result in content removal or account restriction.
+            Repeated or severe violations lead to permanent suspension. If you
+            believe a moderation decision was made in error, contact us through
+            the Help tab.
+          </p>
+        </section>
+      </div>
+    </>
+  );
+}
+
+// ─── Privacy Policy ────────────────────────────────────────────────
+
+function PrivacyPolicyTab() {
+  return (
+    <>
+      <SectionHeading>Privacy Policy</SectionHeading>
+
+      <div className="space-y-6 text-sm leading-relaxed text-muted-foreground">
+        <section>
+          <h3 className="mb-2 text-base font-semibold text-foreground">
+            Data &amp; Trust
+          </h3>
+          <p>
+            SquareShare stores the minimum data needed to run the service:
+            your email address, username, profile picture, and the artifacts
+            you upload. All data is stored in a secured Supabase-hosted
+            PostgreSQL database and Supabase Storage.
+          </p>
+        </section>
+
+        <section>
+          <h3 className="mb-2 text-base font-semibold text-foreground">
+            AI Processing
+          </h3>
+          <p>
+            Uploaded images are sent to Google Gemini exclusively for content
+            moderation — to verify they comply with our Community Guidelines.
+            Gemini does not retain your images after analysis, and no image data
+            is used for model training. No other AI service processes your
+            content.
+          </p>
+        </section>
+
+        <section>
+          <h3 className="mb-2 text-base font-semibold text-foreground">
+            Intellectual Property
+          </h3>
+          <p>
+            You retain full ownership of every artifact you upload. SquareShare
+            does not claim any rights over your content. We do not sell, license,
+            or share your uploads with third parties.
+          </p>
+        </section>
+
+        <section>
+          <h3 className="mb-2 text-base font-semibold text-foreground">
+            Public vs. Private
+          </h3>
+          <p>
+            All collections and artifacts are <strong>private by default</strong>.
+            Only you can see your grid unless you explicitly choose to share it.
+            We will never change your visibility settings without your consent.
+          </p>
+        </section>
+
+        <section>
+          <h3 className="mb-2 text-base font-semibold text-foreground">
+            Authentication
+          </h3>
+          <p>
+            SquareShare uses Firebase Authentication. We never see or store your
+            password — authentication tokens are managed entirely by Firebase.
+          </p>
+        </section>
+
+        <section>
+          <h3 className="mb-2 text-base font-semibold text-foreground">
+            Data Deletion
+          </h3>
+          <p>
+            You can delete individual artifacts or entire collections at any
+            time. If you wish to delete your account and all associated data,
+            contact us through the Help tab.
+          </p>
+        </section>
       </div>
     </>
   );

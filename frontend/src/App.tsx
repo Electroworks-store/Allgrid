@@ -1,9 +1,18 @@
 import { useState, useEffect } from "react";
+import { useNavigate, useLocation, Link } from "react-router-dom";
+import { User, Settings, LayoutGrid } from "lucide-react";
 import { AuthPage } from "@/pages/AuthPage";
 import { GridPage } from "@/pages/GridPage";
 import { SettingsPage } from "@/pages/SettingsPage";
+import { ProfilePage } from "@/pages/ProfilePage";
+import { PublicProfilePage } from "@/pages/PublicProfilePage";
+import { PublicCollectionPage } from "@/pages/PublicCollectionPage";
 import { Sidebar } from "@/components/Sidebar";
-import { setAuthToken } from "@/services/api";
+import { cn } from "@/lib/utils";
+import { setAuthToken, setTokenRefresher, userApi, collectionApi } from "@/services/api";
+import { auth } from "@/lib/firebase";
+import { CommunityGuidelinesPage } from "@/pages/CommunityGuidelinesPage";
+import { PrivacyPolicyPage } from "@/pages/PrivacyPolicyPage";
 
 interface UserSession {
   email: string;
@@ -12,45 +21,255 @@ interface UserSession {
 
 export default function App() {
   const [user, setUser] = useState<UserSession | null>(null);
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  // Auto-refresh Firebase token when it changes (keeps auth alive beyond 1hr)
+  useEffect(() => {
+    // Let the API client force-refresh on 401
+    setTokenRefresher(async () => {
+      const fbUser = auth.currentUser;
+      if (!fbUser) return null;
+      return fbUser.getIdToken(true);
+    });
+
+    const unsubscribe = auth.onIdTokenChanged(async (fbUser) => {
+      if (fbUser) {
+        const freshToken = await fbUser.getIdToken();
+        setAuthToken(freshToken);
+        setUser((prev) => prev ? { ...prev, idToken: freshToken } : null);
+      }
+    });
+    return unsubscribe;
+  }, []);
   const [modalOpen, setModalOpen] = useState(false);
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
-  const [activePage, setActivePage] = useState<"grid" | "settings">("grid");
+  const [activeCollectionName, setActiveCollectionName] = useState<string | null>(null);
+  const [activeCollectionIsPublic, setActiveCollectionIsPublic] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<string | undefined>(undefined);
+  const [currentUsername, setCurrentUsername] = useState<string | null>(null);
+  const [currentProfilePic, setCurrentProfilePic] = useState<string | null>(null);
 
-  // Keep the API client's token in sync with the user session
+  // Fetch current user's data for URL construction & caching
   useEffect(() => {
-    setAuthToken(user?.idToken ?? null);
-  }, [user]);
+    if (user) {
+      userApi.me().then(u => {
+        setCurrentUsername(u.username);
+        setCurrentProfilePic(u.profilePicUrl ?? null);
+      }).catch(() => {});
+    } else {
+      setCurrentUsername(null);
+      setCurrentProfilePic(null);
+    }
+  }, [user?.email]);
+
+  // Derive active page from URL
+  const urlParts = location.pathname.split("/").filter(Boolean);
+  const viewedUsername = urlParts.length === 1 ? decodeURIComponent(urlParts[0]) : null;
+  const isOwnProfile = viewedUsername != null && currentUsername != null && viewedUsername.toLowerCase() === currentUsername.toLowerCase();
+
+  const activePage: "grid" | "settings" | "profile" | "public-profile" | "public-collection" = (() => {
+    const path = location.pathname;
+    if (path === "/settings") return "settings";
+    if (path === "/") return "grid";
+    if (urlParts.length >= 2) {
+      const pathUsername = decodeURIComponent(urlParts[0]);
+      // If currentUsername hasn't loaded yet, default to public-collection
+      // (the URL resolution effect won't fire anyway, so grid would be blank)
+      if (!currentUsername || pathUsername.toLowerCase() !== currentUsername.toLowerCase()) {
+        return "public-collection";
+      }
+      return "grid";
+    }
+    if (urlParts.length === 1) {
+      return isOwnProfile ? "profile" : "public-profile";
+    }
+    return "grid";
+  })();
+
+  // Resolve collection from URL on direct navigation (e.g. bookmark)
+  // Only resolve for the user's own collections, not when viewing others' profiles
+  useEffect(() => {
+    if (!user || !currentUsername) return;
+    const parts = location.pathname.split("/").filter(Boolean);
+    if (parts.length >= 2) {
+      const pathUsername = decodeURIComponent(parts[0]);
+      // Only resolve if this is the current user's collection
+      if (pathUsername.toLowerCase() !== currentUsername.toLowerCase()) return;
+      const collSlug = decodeURIComponent(parts[1]);
+      if (activeCollectionName?.toLowerCase() !== collSlug.toLowerCase()) {
+        collectionApi.list().then(cols => {
+          const match = cols.find(c => c.name.toLowerCase() === collSlug.toLowerCase());
+          if (match) {
+            setActiveCollectionId(match.id);
+            setActiveCollectionName(match.name);
+            setActiveCollectionIsPublic(match.isPublic);
+          }
+        }).catch(() => {});
+      }
+    }
+  }, [location.pathname, user, currentUsername]);
+
+  const navigateTo = (page: "grid" | "settings" | "profile") => {
+    if (page !== "settings") setSettingsTab(undefined);
+    switch (page) {
+      case "grid": navigate("/"); break;
+      case "settings": navigate("/settings"); break;
+      case "profile":
+        if (currentUsername) navigate(`/${currentUsername}`);
+        break;
+    }
+  };
+
+  const handleAuth = (email: string, idToken: string) => {
+    // Set the token synchronously BEFORE React renders child components
+    // that fire API calls — useEffect would be too late.
+    setAuthToken(idToken);
+    setUser({ email, idToken });
+  };
+
+  const handleLogout = () => {
+    setAuthToken(null);
+    setUser(null);
+  };
+
+  // Legal pages — accessible without login
+  if (location.pathname === "/community-guidelines") return <CommunityGuidelinesPage />;
+  if (location.pathname === "/privacy-policy") return <PrivacyPolicyPage />;
 
   if (!user) {
-    return <AuthPage onAuth={(email, idToken) => setUser({ email, idToken })} />;
+    return <AuthPage onAuth={handleAuth} />;
   }
 
   return (
     <div className="flex min-h-dvh">
       <Sidebar
         userEmail={user.email}
-        onLogout={() => setUser(null)}
-        onAddArtifact={() => { setActivePage("grid"); setModalOpen(true); }}
+        profilePic={currentProfilePic}
+        onLogout={handleLogout}
+        onAddArtifact={(collectionId, collectionName) => {
+          if (collectionId) {
+            setActiveCollectionId(collectionId);
+            setActiveCollectionName(collectionName ?? null);
+          }
+          if (currentUsername && collectionName) {
+            navigate(`/${currentUsername}/${encodeURIComponent(collectionName)}`);
+          }
+          setModalOpen(true);
+        }}
         activeCollectionId={activeCollectionId}
-        onSelectCollection={setActiveCollectionId}
+        onSelectCollection={(id, name, isPublic) => {
+          setActiveCollectionId(id);
+          setActiveCollectionName(name ?? null);
+          setActiveCollectionIsPublic(isPublic ?? false);
+          if (id && name && currentUsername) {
+            navigate(`/${currentUsername}/${encodeURIComponent(name)}`);
+          } else {
+            navigate("/");
+          }
+        }}
         activePage={activePage}
-        onNavigate={setActivePage}
+        onNavigate={navigateTo}
       />
 
-      {/* Main content — offset by sidebar width */}
-      <main className="flex-1 pl-[60px]">
+      {/* Main content — offset by sidebar on desktop, bottom nav on mobile */}
+      <main className="flex-1 pb-16 pl-0 md:pb-0 md:pl-[60px]">
         {activePage === "grid" ? (
           <GridPage
             modalOpen={modalOpen}
             onCloseModal={() => setModalOpen(false)}
+            activeCollectionId={activeCollectionId}
+            collectionName={activeCollectionName}
+            collectionIsPublic={activeCollectionIsPublic}
+            onAddArtifact={activeCollectionId ? () => setModalOpen(true) : undefined}
           />
-        ) : (
+        ) : activePage === "settings" ? (
           <SettingsPage
             userEmail={user.email}
-            onLogout={() => setUser(null)}
+            onLogout={handleLogout}
+            initialTab={settingsTab as any}
+            cachedUsername={currentUsername}
+            cachedProfilePic={currentProfilePic}
           />
-        )}
+        ) : activePage === "public-profile" && viewedUsername ? (
+          <PublicProfilePage username={viewedUsername} />
+        ) : activePage === "public-collection" && urlParts.length >= 2 ? (
+          <PublicCollectionPage
+            username={decodeURIComponent(urlParts[0])}
+            collectionSlug={decodeURIComponent(urlParts[1])}
+          />
+        ) : null}
+        <div className={activePage !== "profile" ? "hidden" : ""}>
+          <ProfilePage
+            userEmail={user.email}
+            isActive={activePage === "profile"}
+            cachedUsername={currentUsername}
+            onSelectCollection={(id, name) => {
+              setActiveCollectionId(id);
+              setActiveCollectionName(name);
+              if (currentUsername && name) {
+                navigate(`/${currentUsername}/${encodeURIComponent(name)}`);
+              }
+            }}
+          />
+        </div>
       </main>
+
+      {/* ── Mobile bottom navigation ────────────── */}
+      <nav className="fixed bottom-0 left-0 right-0 z-40 flex items-center justify-around border-t border-border bg-background/95 backdrop-blur-sm md:hidden"
+        style={{ height: 56, paddingBottom: "env(safe-area-inset-bottom)" }}>
+        <button
+          onClick={() => navigateTo("grid")}
+          className={cn(
+            "flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] transition-colors",
+            activePage === "grid" || activePage === "public-collection"
+              ? "text-foreground font-medium"
+              : "text-muted-foreground",
+          )}
+        >
+          <LayoutGrid size={20} />
+          Grid
+        </button>
+        <button
+          onClick={() => navigateTo("profile")}
+          className={cn(
+            "flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] transition-colors",
+            activePage === "profile" || activePage === "public-profile"
+              ? "text-foreground font-medium"
+              : "text-muted-foreground",
+          )}
+        >
+          <User size={20} />
+          Profile
+        </button>
+        <button
+          onClick={() => navigateTo("settings")}
+          className={cn(
+            "flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] transition-colors",
+            activePage === "settings"
+              ? "text-foreground font-medium"
+              : "text-muted-foreground",
+          )}
+        >
+          <Settings size={20} />
+          Settings
+        </button>
+      </nav>
+
+      {/* ── Footer (hidden on grid/collection view and on mobile) ────── */}
+      {activePage !== "grid" && (
+      <footer className="fixed bottom-0 left-0 right-0 z-10 hidden items-center justify-center gap-4 border-t border-border bg-background/80 py-2 text-xs text-muted-foreground backdrop-blur-sm md:flex md:pl-[60px]">
+        <span>&copy; {new Date().getFullYear()} SquareShare</span>
+        <span className="text-border">|</span>
+        <Link to="/community-guidelines" className="transition-colors hover:text-foreground">
+          Community Guidelines
+        </Link>
+        <span className="text-border">|</span>
+        <Link to="/privacy-policy" className="transition-colors hover:text-foreground">
+          Privacy Policy
+        </Link>
+      </footer>
+      )}
     </div>
   );
 }

@@ -1,13 +1,17 @@
 import { Router } from "express";
 import { artifactRouter } from "./artifacts.js";
-
-// ─── API Router ────────────────────────────────────────────────────
-// Mount all resource routers here. Modular structure makes it easy
-// to add /api/likes, /api/comments, etc. in Stage 2.
+import { collectionRouter } from "./collections.js";
+import { userRouter } from "./users.js";
+import { authRouter } from "./auth.js";
+import { searchRouter } from "./search.js";
 
 const router = Router();
 
+router.use("/auth", authRouter);
 router.use("/artifacts", artifactRouter);
+router.use("/collections", collectionRouter);
+router.use("/users", userRouter);
+router.use("/search", searchRouter);
 
 // Stage 2 placeholders:
 // router.use("/likes", likeRouter);

@@ -32,14 +32,31 @@ export function ArtifactModal({ onSubmit, onClose, gridCols = 12, uploading = fa
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        setRawImageUrl(reader.result as string);
-        setCroppedUrl(null); // reset any previous crop
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const original = reader.result as string;
+      // Resize + compress via canvas so the payload stays well under the 5MB server limit.
+      // Max dimension: 2000px. Quality: 85% JPEG.
+      const img = new Image();
+      img.onload = () => {
+        const MAX = 2000;
+        let { naturalWidth: w, naturalHeight: h } = img;
+        if (w > MAX || h > MAX) {
+          if (w > h) { h = Math.round((h / w) * MAX); w = MAX; }
+          else        { w = Math.round((w / h) * MAX); h = MAX; }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext("2d")!.drawImage(img, 0, 0, w, h);
+        const compressed = canvas.toDataURL("image/jpeg", 0.85);
+        setRawImageUrl(compressed);
+        setCroppedUrl(null);
       };
-      reader.readAsDataURL(file);
-    }
+      img.src = original;
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleCrop = (dataUrl: string, colSpan: number, rowSpan: number) => {
@@ -58,10 +75,8 @@ export function ArtifactModal({ onSubmit, onClose, gridCols = 12, uploading = fa
     e.preventDefault();
     if (!title.trim()) return;
 
-    // Always upload the raw (uncropped) image so the user can pan/reposition later.
-    // The crop selection only determines the artifact's grid span size.
     const imageUrl =
-      rawImageUrl ?? `https://placehold.co/480x480/000/fff?text=${encodeURIComponent(title)}`;
+      croppedUrl ?? rawImageUrl ?? `https://placehold.co/480x480/000/fff?text=${encodeURIComponent(title)}`;
     onSubmit(title.trim(), description.trim(), imageUrl, spanW, spanH);
   };
 

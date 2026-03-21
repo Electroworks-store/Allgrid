@@ -517,6 +517,7 @@ export function ProfilePicCropModal({
 
   useEffect(() => {
     const img = new Image();
+    img.crossOrigin = "anonymous";
     img.onload = () => {
       imgRef.current = img;
       setNaturalW(img.naturalWidth);

@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from "react";
+import { ZoomIn, ZoomOut, Move, Crop } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface ImageCropperProps {
@@ -18,6 +19,9 @@ const EDGE_CURSORS: Record<string, string> = {
 };
 
 const MAX_CROP_COLS = 6;
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 4;
+const ZOOM_STEP = 0.01;
 
 /**
  * ImageCropper — Grid-based crop with two modes:
@@ -54,6 +58,9 @@ export function ImageCropper({
   const [imgOffX, setImgOffX] = useState(0);
   const [imgOffY, setImgOffY] = useState(0);
 
+  // Zoom
+  const [zoom, setZoom] = useState(MIN_ZOOM);
+
   // Pan mode toggle
   const [panMode, setPanMode] = useState(false);
 
@@ -65,6 +72,11 @@ export function ImageCropper({
     c1: number; r1: number; c2: number; r2: number;
     offX: number; offY: number;
   } | null>(null);
+
+  // Pinch-to-zoom tracking
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const lastPinchDistRef = useRef<number | null>(null);
+  const pinchBaseZoomRef = useRef(MIN_ZOOM);
 
   const handleImageLoad = useCallback(() => {
     const img = imgRef.current;
@@ -84,6 +96,7 @@ export function ImageCropper({
 
     setC1(1); setR1(1); setC2(cropCols); setR2(rows);
     setImgOffX(0); setImgOffY(0);
+    setZoom(MIN_ZOOM);
   }, [cropCols]);
 
   useEffect(() => {
@@ -169,6 +182,18 @@ export function ImageCropper({
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      (e.target as HTMLElement).setPointerCapture(e.pointerId);
+
+      // Pinch start — two fingers
+      if (pointersRef.current.size === 2) {
+        const pts = [...pointersRef.current.values()];
+        lastPinchDistRef.current = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        pinchBaseZoomRef.current = zoom;
+        return;
+      }
+      if (pointersRef.current.size > 2) return;
+
       if (panMode) {
         // Pan mode: drag the image inside the frame
         if (!isInsideFrame(e.clientX, e.clientY)) return;
@@ -179,7 +204,6 @@ export function ImageCropper({
           c1, r1, c2, r2,
           offX: imgOffX, offY: imgOffY,
         };
-        (e.target as HTMLElement).setPointerCapture(e.pointerId);
         return;
       }
 
@@ -193,13 +217,26 @@ export function ImageCropper({
         c1, r1, c2, r2,
         offX: imgOffX, offY: imgOffY,
       };
-      (e.target as HTMLElement).setPointerCapture(e.pointerId);
     },
-    [panMode, hitTest, isInsideFrame, c1, r1, c2, r2, imgOffX, imgOffY],
+    [panMode, hitTest, isInsideFrame, c1, r1, c2, r2, imgOffX, imgOffY, zoom],
   );
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent) => {
+      // Track pointer position for pinch
+      if (pointersRef.current.has(e.pointerId)) {
+        pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      // Pinch zoom — two active fingers
+      if (pointersRef.current.size === 2 && lastPinchDistRef.current != null) {
+        const pts = [...pointersRef.current.values()];
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const scale = dist / lastPinchDistRef.current;
+        setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, pinchBaseZoomRef.current * scale)));
+        return;
+      }
+
       // Update cursor when not actively dragging
       if (!dragEdge && !isPanning) {
         updateCursor(e.clientX, e.clientY);
@@ -234,7 +271,9 @@ export function ImageCropper({
     [dragEdge, isPanning, cellSize, cropCols, gridRows, updateCursor],
   );
 
-  const handlePointerUp = useCallback(() => {
+  const handlePointerUp = useCallback((e: React.PointerEvent) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size < 2) lastPinchDistRef.current = null;
     setDragEdge(null);
     setIsPanning(false);
     dragStart.current = null;
@@ -244,20 +283,40 @@ export function ImageCropper({
     setPanMode((prev) => !prev);
   }, []);
 
-  // Crop via offscreen canvas
+  // Scroll-to-zoom — native listener to prevent page scroll (React onWheel is passive)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      setZoom((z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z - e.deltaY * 0.002)));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // Crop via offscreen canvas — transform-based math matching CSS render
   const handleConfirm = useCallback(() => {
     if (!naturalW || !naturalH || gridRows === 0) return;
 
-    const fullDisplayW = cellSize * cropCols;
-    const fullDisplayH = cellSize * gridRows;
-    const scaleX = naturalW / fullDisplayW;
-    const scaleY = naturalH / fullDisplayH;
+    const bW = cellSize * cropCols;
+    const bH = cellSize * gridRows;
+    const halfW = bW / 2;
+    const halfH = bH / 2;
 
-    // The frame in display pixels, offset by image pan
-    const sx = (frameLeft - imgOffX) * scaleX;
-    const sy = (frameTop - imgOffY) * scaleY;
-    const sw = frameW * scaleX;
-    const sh = frameH * scaleY;
+    // Map frame top-left from screen coords to image-local coords.
+    // CSS transform: translate(offX, offY) scale(zoom) with origin center.
+    // Inverse: lx = (sx - offX - halfW) / zoom + halfW
+    const ix = (frameLeft - imgOffX - halfW) / zoom + halfW;
+    const iy = (frameTop - imgOffY - halfH) / zoom + halfH;
+    const visW = frameW / zoom;
+    const visH = frameH / zoom;
+
+    // Map to natural image pixels
+    const sx = (ix / bW) * naturalW;
+    const sy = (iy / bH) * naturalH;
+    const sw = (visW / bW) * naturalW;
+    const sh = (visH / bH) * naturalH;
 
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(sw);
@@ -272,11 +331,11 @@ export function ImageCropper({
     );
 
     onCrop(canvas.toDataURL("image/jpeg", 0.92), colSpan, rowSpan);
-  }, [naturalW, naturalH, gridRows, cropCols, cellSize, frameLeft, frameTop, frameW, frameH, imgOffX, imgOffY, colSpan, rowSpan, onCrop]);
+  }, [naturalW, naturalH, gridRows, cropCols, cellSize, zoom, frameLeft, frameTop, frameW, frameH, imgOffX, imgOffY, colSpan, rowSpan, onCrop]);
 
-  // Full image display dimensions
-  const fullW = cellSize * cropCols;
-  const fullH = cellSize * gridRows;
+  // Full image display dimensions (at zoom = 1)
+  const baseW = cellSize * cropCols;
+  const baseH = cellSize * gridRows;
 
   return (
     <div className="flex flex-col gap-3">
@@ -285,15 +344,17 @@ export function ImageCropper({
         ref={containerRef}
         className="relative w-full select-none overflow-hidden rounded-[--radius-card] border border-border bg-muted"
         style={{
-          height: gridRows > 0 ? fullH : 240,
+          height: gridRows > 0 ? baseH : 240,
           cursor,
+          touchAction: "none",
         }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
         onDoubleClick={handleDoubleClick}
       >
-        {/* Image — stays fixed unless in pan mode */}
+        {/* Image — zoom scales from top-left, pan offsets reposition */}
         <img
           ref={imgRef}
           src={imageUrl}
@@ -302,10 +363,10 @@ export function ImageCropper({
           draggable={false}
           onLoad={handleImageLoad}
           style={{
-            left: imgOffX,
-            top: imgOffY,
-            width: fullW,
-            height: fullH,
+            width: baseW,
+            height: baseH,
+            transformOrigin: "center center",
+            transform: `translate(${imgOffX}px, ${imgOffY}px) scale(${zoom})`,
           }}
         />
 
@@ -313,16 +374,16 @@ export function ImageCropper({
         {cellSize > 0 && (
           <>
             {frameTop > 0 && (
-              <div className="pointer-events-none absolute bg-black/50" style={{ left: 0, top: 0, width: fullW, height: frameTop }} />
+              <div className="pointer-events-none absolute bg-black/50" style={{ left: 0, top: 0, width: baseW, height: frameTop }} />
             )}
-            {frameTop + frameH < fullH && (
-              <div className="pointer-events-none absolute bg-black/50" style={{ left: 0, top: frameTop + frameH, width: fullW, height: fullH - frameTop - frameH }} />
+            {frameTop + frameH < baseH && (
+              <div className="pointer-events-none absolute bg-black/50" style={{ left: 0, top: frameTop + frameH, width: baseW, height: baseH - frameTop - frameH }} />
             )}
             {frameLeft > 0 && (
               <div className="pointer-events-none absolute bg-black/50" style={{ left: 0, top: frameTop, width: frameLeft, height: frameH }} />
             )}
-            {frameLeft + frameW < fullW && (
-              <div className="pointer-events-none absolute bg-black/50" style={{ left: frameLeft + frameW, top: frameTop, width: fullW - frameLeft - frameW, height: frameH }} />
+            {frameLeft + frameW < baseW && (
+              <div className="pointer-events-none absolute bg-black/50" style={{ left: frameLeft + frameW, top: frameTop, width: baseW - frameLeft - frameW, height: frameH }} />
             )}
           </>
         )}
@@ -383,20 +444,59 @@ export function ImageCropper({
         {/* Pan mode indicator */}
         {panMode && (
           <div className="pointer-events-none absolute left-3 top-3 rounded-[--radius-pill] bg-black/60 px-2 py-1 text-[10px] font-medium text-white">
-            Pan mode — drag to reposition image
+            Drag to reposition image
           </div>
         )}
+      </div>
+
+      {/* Zoom slider + mode toggle */}
+      <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setPanMode(false)}
+            className={cn(
+              "flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors",
+              !panMode ? "bg-foreground text-accent-foreground" : "bg-muted text-muted-foreground hover:text-foreground",
+            )}
+            title="Resize frame"
+          >
+            <Crop size={12} />
+            Crop
+          </button>
+          <button
+            type="button"
+            onClick={() => setPanMode(true)}
+            className={cn(
+              "flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors",
+              panMode ? "bg-foreground text-accent-foreground" : "bg-muted text-muted-foreground hover:text-foreground",
+            )}
+            title="Pan image"
+          >
+            <Move size={12} />
+            Pan
+          </button>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <ZoomOut size={14} className="text-muted-foreground" />
+          <input
+            type="range"
+            min={MIN_ZOOM}
+            max={MAX_ZOOM}
+            step={ZOOM_STEP}
+            value={zoom}
+            onChange={(e) => setZoom(Number(e.target.value))}
+            className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-border accent-foreground"
+          />
+          <ZoomIn size={14} className="text-muted-foreground" />
+          <span className="ml-1 min-w-[3ch] text-[11px] text-muted-foreground">{Math.round(zoom * 100)}%</span>
+        </div>
       </div>
 
       {/* Info bar */}
       <div className="flex items-center justify-between text-xs text-muted-foreground">
         <span>
           Size: <span className="font-medium text-foreground">{colSpan}×{rowSpan}</span> cells
-          <span className="ml-2 opacity-60">
-            {panMode
-              ? "— drag to move image • double-click to resize frame"
-              : "— drag edges to resize • double-click to reposition image"}
-          </span>
         </span>
         <div className="flex gap-2">
           <button

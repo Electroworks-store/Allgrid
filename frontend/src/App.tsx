@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate, useLocation, Link } from "react-router-dom";
 import { User, Settings, LayoutGrid } from "lucide-react";
 import { AuthPage } from "@/pages/AuthPage";
@@ -24,6 +24,9 @@ export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
 
+  // Track the Firebase UID so we can detect if the underlying user changes
+  const lastUidRef = useRef<string | null>(null);
+
   // Auto-refresh Firebase token when it changes (keeps auth alive beyond 1hr)
   useEffect(() => {
     // Let the API client force-refresh on 401
@@ -35,9 +38,22 @@ export default function App() {
 
     const unsubscribe = auth.onIdTokenChanged(async (fbUser) => {
       if (fbUser) {
+        // If the Firebase UID changed (e.g. another account signed in),
+        // force a full logout so stale data from the previous account
+        // is never shown or mutated.
+        if (lastUidRef.current && lastUidRef.current !== fbUser.uid) {
+          setAuthToken(null);
+          setUser(null);
+          lastUidRef.current = null;
+          return;
+        }
+        lastUidRef.current = fbUser.uid;
         const freshToken = await fbUser.getIdToken();
         setAuthToken(freshToken);
         setUser((prev) => prev ? { ...prev, idToken: freshToken } : null);
+      } else {
+        // Firebase user signed out
+        lastUidRef.current = null;
       }
     });
     return unsubscribe;

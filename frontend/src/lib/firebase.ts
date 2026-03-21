@@ -1,5 +1,5 @@
 import { initializeApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
+import { initializeAuth, browserSessionPersistence } from "firebase/auth";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -11,4 +11,10 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
+
+// Use session persistence so each browser tab maintains its own auth session.
+// This prevents Account A in Tab 1 from being overwritten when Account B
+// signs in on Tab 2 (the default uses shared IndexedDB across all tabs).
+export const auth = initializeAuth(app, {
+  persistence: browserSessionPersistence,
+});

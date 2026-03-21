@@ -512,8 +512,8 @@ export function GridCanvas({ modalOpen, onCloseModal, activeCollectionId, collec
 
       {/* ── Grid ────────────────────────────────── */}
       <div className="relative">
-        {/* Loading state — green border spinner */}
-        {(isLoading || isFetching) && (
+        {/* Loading state — green border spinner (only on initial load, not background refetch) */}
+        {isLoading && !apiItems && (
           <div className="absolute inset-0 z-20 flex items-center justify-center">
             <GridLoader className="h-16 w-16" />
           </div>

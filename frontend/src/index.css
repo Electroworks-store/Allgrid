@@ -52,54 +52,26 @@ body {
   color: var(--color-foreground);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* Prevent horizontal scroll on narrow phones */
+  overflow-x: hidden;
+  /* Better tap behavior on iOS */
+  -webkit-tap-highlight-color: transparent;
+  /* Don't let iOS auto-zoom inputs that have < 16px font */
+  text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
 }
 
 #root {
   min-height: 100dvh;
 }
 
-/* ── Grid loading spinner — animated square grid ─────────────────── */
-/* A 3×3 grid of squares that cascade-pulse, matching the SquareShare brand */
-
-@keyframes grid-cell-pulse {
-  0%, 100% {
-    transform: scale(0.6);
-    opacity: 0.15;
-  }
-  40% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  60% {
-    transform: scale(1);
-    opacity: 1;
-  }
+/* iOS safe areas — components opt in by referencing these vars. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
 }
-
-.grid-loader {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 3px;
-  width: 100%;
-  height: 100%;
-}
-
-.grid-loader .cell {
-  background-color: currentColor;
-  border-radius: 1.5px;
-  animation: grid-cell-pulse 1.4s ease-in-out infinite;
-}
-
-/* Cascade delay — diagonal wave from top-left to bottom-right */
-.grid-loader .cell:nth-child(1) { animation-delay: 0s; }
-.grid-loader .cell:nth-child(2) { animation-delay: 0.1s; }
-.grid-loader .cell:nth-child(3) { animation-delay: 0.2s; }
-.grid-loader .cell:nth-child(4) { animation-delay: 0.1s; }
-.grid-loader .cell:nth-child(5) { animation-delay: 0.2s; }
-.grid-loader .cell:nth-child(6) { animation-delay: 0.3s; }
-.grid-loader .cell:nth-child(7) { animation-delay: 0.2s; }
-.grid-loader .cell:nth-child(8) { animation-delay: 0.3s; }
-.grid-loader .cell:nth-child(9) { animation-delay: 0.4s; }
 
 /* ── Button upload spinner (green line around a square) ── */
 .btn-upload-loader {
@@ -144,6 +116,30 @@ body {
 }
 .animate-progress-bar {
   animation: progress-bar 8s ease-out forwards;
+}
+
+/* Explicit spinner keyframe — Tailwind v4's animate-spin may rely on a CSS
+   variable that isn't set in all environments. This guarantees the spin. */
+@keyframes spinner-spin {
+  to { transform: rotate(360deg); }
+}
+.spinner {
+  animation: spinner-spin 0.75s linear infinite;
+}
+
+/* ── Thin scrollbars on small screens ──────────── */
+@media (max-width: 640px) {
+  ::-webkit-scrollbar {
+    height: 3px;
+    width: 3px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-border);
+    border-radius: 9999px;
+  }
 }
 
 /* ── Mobile responsive sidebar ──────────────────── */

@@ -1,10 +1,13 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Check, Link2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GridLoader } from "@/components/GridLoader";
 import { ArtifactDetailModal } from "@/components/ArtifactDetailModal";
 import { userApi, type PublicProfile, type PublicProfileArtifact } from "@/services/api";
+import { transformImage, buildSrcSet } from "@/lib/image";
+import { NotFoundPage } from "@/pages/NotFoundPage";
+import { useDocumentMeta } from "@/lib/seo";
 
 interface PublicCollectionPageProps {
   username: string;
@@ -31,6 +34,22 @@ export function PublicCollectionPage({ username, collectionSlug }: PublicCollect
       .catch(() => setError("User not found"))
       .finally(() => setLoaded(true));
   }, [username]);
+
+  // Find the collection early so it's available to the meta hook
+  const collectionForMeta = profile?.collections.find(
+    (c) => c.name.toLowerCase() === collectionSlug.toLowerCase(),
+  );
+  const firstImage = collectionForMeta?.artifacts[0]?.imageUrl;
+  useDocumentMeta({
+    title: collectionForMeta
+      ? `${collectionForMeta.name} · @${username}`
+      : collectionSlug,
+    description: collectionForMeta
+      ? `${collectionForMeta.artifacts.length} artifact${collectionForMeta.artifacts.length === 1 ? "" : "s"} curated by @${username} on SquareShare.`
+      : undefined,
+    image: firstImage,
+    type: "article",
+  });
 
   useEffect(() => {
     const el = gridRef.current;
@@ -59,14 +78,7 @@ export function PublicCollectionPage({ username, collectionSlug }: PublicCollect
   }
 
   if (error || !profile) {
-    return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4">
-        <p className="text-muted-foreground">User not found</p>
-        <button onClick={() => navigate(-1)} className="text-sm text-foreground underline underline-offset-4">
-          Go back
-        </button>
-      </div>
-    );
+    return <NotFoundPage message={`@${username} doesn't exist`} />;
   }
 
   const collection = profile.collections.find(
@@ -74,14 +86,7 @@ export function PublicCollectionPage({ username, collectionSlug }: PublicCollect
   );
 
   if (!collection) {
-    return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4">
-        <p className="text-muted-foreground">Collection not found</p>
-        <button onClick={() => navigate(`/${username}`)} className="text-sm text-foreground underline underline-offset-4">
-          Back to profile
-        </button>
-      </div>
-    );
+    return <NotFoundPage message={`Collection "${collectionSlug}" not found`} />;
   }
 
   const arts = collection.artifacts;
@@ -101,9 +106,10 @@ export function PublicCollectionPage({ username, collectionSlug }: PublicCollect
           <ArrowLeft size={16} />
           <span className="hidden sm:inline">@{username}</span>
         </button>
-        <h1 className="text-xl font-medium tracking-tight sm:text-2xl">
+        <h1 className="min-w-0 flex-1 truncate text-xl font-medium tracking-tight sm:text-2xl">
           {collection.name}
         </h1>
+        <CopyLinkButton url={window.location.href} />
       </div>
 
       {/* Read-only grid */}
@@ -154,6 +160,7 @@ export function PublicCollectionPage({ username, collectionSlug }: PublicCollect
 }
 
 function ArtifactReadOnly({ artifact, onClick }: { artifact: PublicProfileArtifact; onClick?: () => void }) {
+  const [loaded, setLoaded] = useState(false);
   return (
     <div
       className={cn(
@@ -165,16 +172,25 @@ function ArtifactReadOnly({ artifact, onClick }: { artifact: PublicProfileArtifa
       }}
       onClick={onClick}
     >
+      {!loaded && (
+        <div className="absolute inset-0 animate-pulse bg-muted" aria-hidden />
+      )}
       <img
-        src={artifact.imageUrl}
+        src={transformImage(artifact.imageUrl, { width: 640 })}
+        srcSet={buildSrcSet(artifact.imageUrl, 640)}
         alt={artifact.title}
-        className="absolute inset-0 h-full w-full object-cover"
+        className={cn(
+          "absolute inset-0 h-full w-full object-cover transition-opacity duration-200",
+          loaded ? "opacity-100" : "opacity-0",
+        )}
         style={{
           transformOrigin: `${artifact.imgOffsetX}% ${artifact.imgOffsetY}%`,
           transform: "scale(1.5)",
         }}
         loading="lazy"
+        decoding="async"
         referrerPolicy="no-referrer"
+        onLoad={() => setLoaded(true)}
       />
       {/* Hover metadata overlay */}
       <div
@@ -190,5 +206,35 @@ function ArtifactReadOnly({ artifact, onClick }: { artifact: PublicProfileArtifa
         )}
       </div>
     </div>
+  );
+}
+
+function CopyLinkButton({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard API not available — graceful no-op
+    }
+  };
+
+  return (
+    <button
+      onClick={handleCopy}
+      className={cn(
+        "flex h-9 shrink-0 items-center gap-2 rounded-[--radius-card] border border-border px-3 text-sm transition-all duration-150",
+        copied
+          ? "border-foreground/30 bg-muted text-foreground"
+          : "text-muted-foreground hover:border-foreground/20 hover:text-foreground active:scale-95",
+      )}
+      aria-label="Copy link"
+    >
+      {copied ? <Check size={14} /> : <Link2 size={14} />}
+      <span className="hidden sm:inline">{copied ? "Copied!" : "Share"}</span>
+    </button>
   );
 }

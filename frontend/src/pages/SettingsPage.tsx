@@ -41,7 +41,7 @@ export function SettingsPage({ userEmail, onLogout, initialTab, cachedUsername, 
 
       {/* ── Tab bar ──────────────────────────── */}
       <div className="border-b border-border">
-        <nav className="-mb-px flex gap-1 overflow-x-auto sm:gap-8">
+        <nav className="-mb-px flex gap-1 overflow-x-auto pb-0 sm:gap-8">
           {TABS.map((tab) => (
             <button
               key={tab}
@@ -60,7 +60,7 @@ export function SettingsPage({ userEmail, onLogout, initialTab, cachedUsername, 
       </div>
 
       {/* ── Tab content ─────────────────────── */}
-      <div className="mt-8 max-w-2xl">
+      <div className="mt-8 w-full max-w-2xl">
         {activeTab === "Profile" && (
           <ProfileTab userEmail={userEmail} cachedUsername={cachedUsername} cachedProfilePic={cachedProfilePic} />
         )}
@@ -323,7 +323,7 @@ function ProfileTab({ userEmail, cachedUsername, cachedProfilePic }: { userEmail
           />
           <div className="absolute right-3 top-1/2 -translate-y-1/2">
             {usernameStatus === "checking" && (
-              <div className="h-4 w-4 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
+              <div className="h-4 w-4 spinner rounded-full border-2 border-muted-foreground border-t-transparent" />
             )}
             {usernameStatus === "available" && <CheckCircle2 size={16} className="text-green-500" />}
             {usernameStatus === "taken" && <XCircle size={16} className="text-destructive" />}
@@ -640,7 +640,7 @@ function SecurityTab({ onLogout }: { onLogout: () => void }) {
           onClick={togglePrivacy}
           disabled={privacyLoading}
           className={cn(
-            "flex items-center gap-3 rounded-[--radius-card] border px-4 py-3 text-sm font-medium transition-all duration-[--duration-fast]",
+            "flex w-full items-center gap-3 rounded-[--radius-card] border px-4 py-3 text-sm font-medium transition-all duration-[--duration-fast] sm:w-auto",
             isPublic
               ? "border-green-500/30 bg-green-500/10 text-green-500"
               : "border-border text-muted-foreground hover:text-foreground",
@@ -790,7 +790,7 @@ function AdvancedTab() {
       <SectionHeading>Advanced</SectionHeading>
 
       <h3 className="mb-3 text-sm font-semibold">Grid configuration</h3>
-      <div className="mb-4 flex gap-4">
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:gap-4">
         <FieldGroup label="Columns">
           <TextInput
             value={gridColumns}
@@ -810,7 +810,7 @@ function AdvancedTab() {
 
       <div className="mt-10 border-t border-border pt-6">
         <h3 className="mb-3 text-sm font-semibold">Data</h3>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <button
             onClick={handleExport}
             className="h-10 rounded-[--radius-card] border border-border px-5 text-sm font-medium transition-all duration-[--duration-fast] hover:bg-muted active:scale-[0.98]"

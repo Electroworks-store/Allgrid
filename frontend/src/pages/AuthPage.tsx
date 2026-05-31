@@ -172,7 +172,7 @@ export function AuthPage({ onAuth }: AuthPageProps) {
   };
 
   return (
-    <div className="flex min-h-dvh items-center justify-center px-4">
+    <div className="flex min-h-dvh items-center justify-center px-4 py-8">
       <div className="w-full max-w-sm">
         {/* ── Brand mark ──────────────────────── */}
         <h1 className="mb-1 text-center text-3xl font-medium tracking-tighter">
@@ -195,7 +195,7 @@ export function AuthPage({ onAuth }: AuthPageProps) {
                 setUsernameStatus("idle");
               }}
               className={cn(
-                "flex-1 rounded-[--radius-pill] py-2 text-sm font-medium transition-colors",
+                "h-10 flex-1 rounded-[--radius-pill] text-sm font-medium transition-colors",
                 mode === m
                   ? "bg-foreground text-accent-foreground"
                   : "text-muted-foreground hover:text-foreground",
@@ -216,8 +216,8 @@ export function AuthPage({ onAuth }: AuthPageProps) {
               setForm((prev) => ({ ...prev, email: e.target.value }))
             }
             className={cn(
-              "w-full rounded-[--radius-card] border border-border bg-background",
-              "px-3 py-2.5 text-sm placeholder:text-muted-foreground",
+              "h-11 w-full rounded-[--radius-card] border border-border bg-background",
+              "px-3 text-base placeholder:text-muted-foreground sm:text-sm",
               "outline-none transition-colors focus:border-foreground",
             )}
             autoFocus
@@ -232,15 +232,15 @@ export function AuthPage({ onAuth }: AuthPageProps) {
                 setForm((prev) => ({ ...prev, password: e.target.value }))
               }
               className={cn(
-                "w-full rounded-[--radius-card] border border-border bg-background",
-                "px-3 py-2.5 pr-10 text-sm placeholder:text-muted-foreground",
+                "h-11 w-full rounded-[--radius-card] border border-border bg-background",
+                "px-3 pr-10 text-base placeholder:text-muted-foreground sm:text-sm",
                 "outline-none transition-colors focus:border-foreground",
               )}
             />
             <button
               type="button"
               onClick={() => setShowPassword((v) => !v)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
+              className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-[--radius-card] text-muted-foreground transition-colors hover:text-foreground"
               aria-label={showPassword ? "Hide password" : "Show password"}
             >
               {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -255,8 +255,8 @@ export function AuthPage({ onAuth }: AuthPageProps) {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 className={cn(
-                  "w-full rounded-[--radius-card] border border-border bg-background",
-                  "px-3 py-2.5 text-sm placeholder:text-muted-foreground",
+                  "h-11 w-full rounded-[--radius-card] border border-border bg-background",
+                  "px-3 text-base placeholder:text-muted-foreground sm:text-sm",
                   "outline-none transition-colors focus:border-foreground",
                 )}
               />
@@ -267,8 +267,8 @@ export function AuthPage({ onAuth }: AuthPageProps) {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   className={cn(
-                    "w-full rounded-[--radius-card] border bg-background",
-                    "px-3 py-2.5 pr-10 text-sm placeholder:text-muted-foreground",
+                    "h-11 w-full rounded-[--radius-card] border bg-background",
+                    "px-3 pr-10 text-base placeholder:text-muted-foreground sm:text-sm",
                     "outline-none transition-colors focus:border-foreground",
                     usernameStatus === "available" && "border-green-500",
                     usernameStatus === "taken" && "border-destructive",
@@ -278,7 +278,7 @@ export function AuthPage({ onAuth }: AuthPageProps) {
                 />
                 <div className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
                   {usernameStatus === "checking" && (
-                    <div className="h-4 w-4 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
+                    <div className="h-4 w-4 spinner rounded-full border-2 border-muted-foreground border-t-transparent" />
                   )}
                   {usernameStatus === "available" && <CheckCircle2 size={16} className="text-green-500" />}
                   {usernameStatus === "taken" && <XCircle size={16} className="text-destructive" />}
@@ -298,7 +298,7 @@ export function AuthPage({ onAuth }: AuthPageProps) {
             type="submit"
             disabled={loading}
             className={cn(
-              "mt-1 w-full rounded-[--radius-pill] bg-foreground px-5 py-2.5",
+              "mt-1 h-11 w-full rounded-[--radius-pill] bg-foreground px-5",
               "text-sm font-medium text-accent-foreground",
               "transition-all duration-[--duration-fast]",
               "hover:opacity-80 hover:scale-[1.01] active:scale-[0.98]",
@@ -322,7 +322,7 @@ export function AuthPage({ onAuth }: AuthPageProps) {
           onClick={handleGoogleSignIn}
           disabled={loading}
           className={cn(
-            "flex w-full items-center justify-center gap-3 rounded-[--radius-pill] border border-border px-5 py-2.5",
+            "flex h-11 w-full items-center justify-center gap-3 rounded-[--radius-pill] border border-border px-5",
             "text-sm font-medium transition-all duration-[--duration-fast]",
             "hover:bg-muted active:scale-[0.98]",
             "disabled:opacity-50 disabled:cursor-not-allowed",

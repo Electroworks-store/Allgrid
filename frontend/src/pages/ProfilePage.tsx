@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { Pencil, Pin, PinOff, UserPlus, Layers, Image as ImageIcon, X, ZoomIn, ZoomOut, Upload, Search, Lock } from "lucide-react";
+import { Pencil, Pin, PinOff, Layers, Image as ImageIcon, X, ZoomIn, ZoomOut, Upload, Search, Lock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { collectionApi, artifactApi, userApi, searchApi, type CollectionDTO, type ArtifactDTO, type SearchResult } from "@/services/api";
 import { useToast } from "@/components/Toast";
@@ -216,7 +216,7 @@ export function ProfilePage({ userEmail, onSelectCollection, isOwner = true, isA
     return (
       <div className="flex h-full min-h-[60dvh] items-center justify-center">
         {showLoader && (
-          <GridLoader className="h-14 w-14" />
+          <GridLoader className="h-5 w-5" />
         )}
       </div>
     );
@@ -401,18 +401,6 @@ export function ProfilePage({ userEmail, onSelectCollection, isOwner = true, isA
           <span className="text-xs text-muted-foreground">{userEmail}</span>
         </div>
 
-        {/* Follow button — UI only, no logic */}
-        <button
-          type="button"
-          className={cn(
-            "flex shrink-0 items-center gap-1.5 rounded-[--radius-pill] bg-foreground px-4 py-1.5",
-            "text-xs font-medium text-accent-foreground",
-            "transition-opacity hover:opacity-80 active:scale-[0.98]",
-          )}
-        >
-          <UserPlus size={14} />
-          Follow
-        </button>
       </div>
 
       {/* ── Bottom: Collections ─────────────────── */}
@@ -420,9 +408,17 @@ export function ProfilePage({ userEmail, onSelectCollection, isOwner = true, isA
         <h2 className="mb-4 text-lg font-medium tracking-tight">Collections</h2>
 
         {collections.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No collections yet. Create one from the sidebar to get started.
-          </p>
+          <div className="flex flex-col items-center gap-4 py-12 text-center">
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-muted">
+              <Layers size={24} className="text-muted-foreground" />
+            </div>
+            <div>
+              <p className="text-sm font-medium">No collections yet</p>
+              <p className="mt-1 max-w-xs text-xs text-muted-foreground">
+                On desktop, use the sidebar to create your first collection. On mobile, tap the Collections tab in the bottom navigation.
+              </p>
+            </div>
+          </div>
         ) : (
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {sorted.map((col) => {

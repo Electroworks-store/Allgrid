@@ -4,18 +4,19 @@ interface GridLoaderProps {
   className?: string;
 }
 
+/**
+ * Minimal loading indicator — a small circular spinner.
+ * Kept under the GridLoader name to avoid churning all callsites.
+ */
 export function GridLoader({ className }: GridLoaderProps) {
   return (
-    <div className={cn("grid-loader h-10 w-10 text-foreground", className)}>
-      <div className="cell" />
-      <div className="cell" />
-      <div className="cell" />
-      <div className="cell" />
-      <div className="cell" />
-      <div className="cell" />
-      <div className="cell" />
-      <div className="cell" />
-      <div className="cell" />
-    </div>
+    <div
+      role="status"
+      aria-label="Loading"
+      className={cn(
+        "spinner h-4 w-4 rounded-full border-2 border-muted-foreground/25 border-t-foreground",
+        className,
+      )}
+    />
   );
 }

@@ -24,9 +24,8 @@ import { ArtifactCard } from "./ArtifactCard";
 import { ArtifactModal } from "./ArtifactModal";
 import { ArtifactDetailModal } from "./ArtifactDetailModal";
 import { useToast } from "./Toast";
-import { GridLoader } from "./GridLoader";
 import { collectionApi } from "@/services/api";
-import { Plus, Layers, Settings, Globe, Lock } from "lucide-react";
+import { Plus, Layers, Settings, Globe, Lock, Check, Link2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // ─── Demo seed data (used when API is unavailable) ─────────────────
@@ -129,7 +128,7 @@ export function GridCanvas({ modalOpen, onCloseModal, activeCollectionId, collec
 
   // ── TanStack Query hooks ───────────────────────────────────────
   const qc = useQueryClient();
-  const { data: apiItems, isError: apiUnavailable, isLoading, isFetching } = useArtifacts(activeCollectionId);
+  const { data: apiItems, isError: apiUnavailable, isLoading: apiLoading } = useArtifacts(activeCollectionId);
   const createMutation = useCreateArtifact();
   const batchMutation = useBatchUpdatePositions();
   const deleteMutation = useDeleteArtifact();
@@ -138,8 +137,14 @@ export function GridCanvas({ modalOpen, onCloseModal, activeCollectionId, collec
   // ── Local state (fallback when API is down, or for demo) ───────
   const [localItems, setLocalItems] = useState<GridItem[]>(DEMO_ITEMS);
 
-  // Use API data when available, local fallback otherwise
-  const items = apiUnavailable ? localItems : (apiItems ?? localItems);
+  // Use API data when available; demo items only as a true offline
+  // fallback. While the real request is in flight we render nothing
+  // (a spinner shows instead) so stale/placeholder data never leaks in.
+  const items = apiUnavailable ? localItems : (apiItems ?? []);
+
+  // Show a spinner only while genuinely fetching real data for a
+  // selected collection (not during the offline/demo fallback).
+  const showLoading = !apiUnavailable && apiLoading && activeCollectionId != null;
 
   const [activeId, setActiveId] = useState<string | null>(null);
 
@@ -464,6 +469,9 @@ export function GridCanvas({ modalOpen, onCloseModal, activeCollectionId, collec
             </button>
           )}
 
+          {/* Copy link button (public collections only) */}
+          {collectionIsPublic && <CopyLinkButton />}
+
           {/* Collection settings button */}
           {activeCollectionId && (
             <div className="relative" ref={settingsRef}>
@@ -512,10 +520,11 @@ export function GridCanvas({ modalOpen, onCloseModal, activeCollectionId, collec
 
       {/* ── Grid ────────────────────────────────── */}
       <div className="relative">
-        {/* Loading state — green border spinner (only on initial load, not background refetch) */}
-        {isLoading && !apiItems && (
+        {/* Loading spinner — shown while fetching real artifact data
+            for the selected collection. */}
+        {showLoading && (
           <div className="absolute inset-0 z-20 flex items-center justify-center">
-            <GridLoader className="h-16 w-16" />
+            <div className="h-6 w-6 spinner rounded-full border-2 border-muted-foreground/25 border-t-foreground" />
           </div>
         )}
 
@@ -560,28 +569,38 @@ export function GridCanvas({ modalOpen, onCloseModal, activeCollectionId, collec
           </div>
 
           {/* Empty state overlay */}
-          {items.length === 0 && (
+          {items.length === 0 && !showLoading && (
             <div className="absolute inset-0 z-10 flex items-center justify-center">
-              <div className="flex flex-col items-center text-center">
-                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-background shadow-sm">
-                  <Layers size={28} className="text-muted-foreground" />
+              {!activeCollectionId ? (
+                <div className="flex flex-col items-center px-4 text-center">
+                  <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-background shadow-sm">
+                    <Layers size={28} className="text-muted-foreground" />
+                  </div>
+                  <h2 className="mb-1 text-lg font-medium">Start by creating a collection</h2>
+                  <p className="mb-2 max-w-xs text-sm text-muted-foreground">
+                    Collections organise your artifacts. Use the sidebar (desktop) or the Collections tab (mobile) to create your first one.
+                  </p>
                 </div>
-                <h2 className="mb-1 text-lg font-medium">No artifacts yet</h2>
-                <p className="mb-6 max-w-xs text-sm text-muted-foreground">
-                  {activeCollectionId
-                    ? "This collection is empty. Add your first artifact to get started."
-                    : "Your grid is empty. Create a collection and add artifacts to start curating."}
-                </p>
-                {onAddArtifact && (
-                  <button
-                    onClick={onAddArtifact}
-                    className="flex h-10 items-center gap-2 rounded-[--radius-card] bg-foreground px-5 text-sm font-medium text-accent-foreground transition-all duration-[--duration-fast] hover:opacity-90 active:scale-[0.98]"
-                  >
-                    <Plus size={16} strokeWidth={2.5} />
-                    Add Artifact
-                  </button>
-                )}
-              </div>
+              ) : (
+                <div className="flex flex-col items-center px-4 text-center">
+                  <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-background shadow-sm">
+                    <Layers size={28} className="text-muted-foreground" />
+                  </div>
+                  <h2 className="mb-1 text-lg font-medium">Collection is empty</h2>
+                  <p className="mb-6 max-w-xs text-sm text-muted-foreground">
+                    Add your first artifact to start curating.
+                  </p>
+                  {onAddArtifact && (
+                    <button
+                      onClick={onAddArtifact}
+                      className="flex h-11 items-center gap-2 rounded-[--radius-card] bg-foreground px-5 text-sm font-medium text-accent-foreground transition-all duration-[--duration-fast] hover:opacity-90 active:scale-[0.98]"
+                    >
+                      <Plus size={16} strokeWidth={2.5} />
+                      Add Artifact
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -621,5 +640,33 @@ export function GridCanvas({ modalOpen, onCloseModal, activeCollectionId, collec
         />
       )}
     </div>
+  );
+}
+
+function CopyLinkButton() {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {}
+  };
+
+  return (
+    <button
+      onClick={handleCopy}
+      className={cn(
+        "flex h-9 shrink-0 items-center gap-2 rounded-[--radius-card] border border-border px-3 text-sm transition-all duration-150",
+        copied
+          ? "border-foreground/30 bg-muted text-foreground"
+          : "text-muted-foreground hover:border-foreground/20 hover:text-foreground active:scale-95",
+      )}
+      aria-label="Copy collection link"
+    >
+      {copied ? <Check size={14} /> : <Link2 size={14} />}
+      <span className="hidden sm:inline">{copied ? "Copied!" : "Share"}</span>
+    </button>
   );
 }

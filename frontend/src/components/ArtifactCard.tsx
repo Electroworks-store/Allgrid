@@ -3,6 +3,7 @@ import type { GridItem } from "@/types";
 import { Resizer } from "./Resizer";
 import { Trash2, ImageOff, Heart, Flag } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { transformImage, buildSrcSet } from "@/lib/image";
 
 interface ArtifactCardProps {
   item: GridItem;
@@ -32,6 +33,7 @@ export function ArtifactCard({
 }: ArtifactCardProps) {
   const [hovered, setHovered] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
   const { artifact } = item;
 
   // ── Pan mode state ─────────────────────────────────────────────
@@ -52,6 +54,7 @@ export function ArtifactCard({
   // Reset error state when imageUrl changes
   useEffect(() => {
     setImgError(false);
+    setImgLoaded(false);
   }, [artifact.imageUrl]);
 
   // Exit pan mode on Escape
@@ -121,7 +124,7 @@ export function ArtifactCard({
   // Single-click detection (delay to avoid firing on double-click)
   const clickTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const handleClick = useCallback((e: React.MouseEvent) => {
+  const handleClick = useCallback((_e: React.MouseEvent) => {
     if (panning || isOverlay) return;
     // Clear any pending single-click on subsequent clicks
     clearTimeout(clickTimer.current);
@@ -152,25 +155,34 @@ export function ArtifactCard({
     >
       {/* ── Image ──────────────────────────────── */}
       {artifact.imageUrl && !imgError ? (
-        <img
-          src={artifact.imageUrl}
-          alt={artifact.title}
-          className={cn(
-            "absolute inset-0 h-full w-full object-cover",
-            panning && "cursor-move",
+        <>
+          {!imgLoaded && (
+            <div className="absolute inset-0 animate-pulse bg-muted" aria-hidden />
           )}
-          style={{
-            transformOrigin: `${offsetX}% ${offsetY}%`,
-            transform: "scale(1.5)",
-          }}
-          draggable={false}
-          loading="eager"
-          referrerPolicy="no-referrer"
-          onError={() => setImgError(true)}
-          onPointerDown={handlePanPointerDown}
-          onPointerMove={handlePanPointerMove}
-          onPointerUp={handlePanPointerUp}
-        />
+          <img
+            src={transformImage(artifact.imageUrl, { width: 640 })}
+            srcSet={buildSrcSet(artifact.imageUrl, 640)}
+            alt={artifact.title}
+            className={cn(
+              "absolute inset-0 h-full w-full object-cover transition-opacity duration-200",
+              imgLoaded ? "opacity-100" : "opacity-0",
+              panning && "cursor-move",
+            )}
+            style={{
+              transformOrigin: `${offsetX}% ${offsetY}%`,
+              transform: "scale(1.5)",
+            }}
+            draggable={false}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onLoad={() => setImgLoaded(true)}
+            onError={() => setImgError(true)}
+            onPointerDown={handlePanPointerDown}
+            onPointerMove={handlePanPointerMove}
+            onPointerUp={handlePanPointerUp}
+          />
+        </>
       ) : (
         <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-muted text-muted-foreground">
           <ImageOff size={24} />

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { X, Pencil, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { transformImage, buildSrcSet } from "@/lib/image";
 
 interface ArtifactData {
   id: string;
@@ -76,9 +77,12 @@ export function ArtifactDetailModal({ artifact, isOwner, onClose, onUpdate }: Ar
         {/* Image */}
         <div className="relative aspect-video w-full shrink-0 overflow-hidden bg-muted max-md:aspect-square">
           <img
-            src={artifact.imageUrl}
+            src={transformImage(artifact.imageUrl, { width: 1280 })}
+            srcSet={buildSrcSet(artifact.imageUrl, 1280)}
             alt={artifact.title}
             className="h-full w-full object-cover"
+            loading="eager"
+            decoding="async"
             style={{
               transformOrigin: `${artifact.imgOffsetX}% ${artifact.imgOffsetY}%`,
               transform: "scale(1.5)",

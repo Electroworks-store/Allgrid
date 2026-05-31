@@ -1,4 +1,5 @@
 import { Layers } from "lucide-react";
+import { transformImage } from "@/lib/image";
 
 export interface GridPreviewArtifact {
   id: string;
@@ -52,17 +53,18 @@ export function CollectionGridPreview({ artifacts }: { artifacts: GridPreviewArt
       {artifacts.map((art) => (
         <div
           key={art.id}
-          className="overflow-hidden rounded-[2px]"
+          className="overflow-hidden rounded-[2px] bg-muted"
           style={{
             gridColumn: `${art.gridX} / span ${art.spanW}`,
             gridRow: `${art.gridY} / span ${art.spanH}`,
           }}
         >
           <img
-            src={art.imageUrl}
+            src={transformImage(art.imageUrl, { width: 240 })}
             alt=""
             className="h-full w-full object-cover"
             loading="lazy"
+            decoding="async"
           />
         </div>
       ))}

@@ -1,10 +1,13 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Lock, Image as ImageIcon } from "lucide-react";
+import { ArrowLeft, Lock, Image as ImageIcon, Check, Link2, UserPlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { userApi, type PublicProfile } from "@/services/api";
 import { CollectionGridPreview } from "@/components/CollectionGridPreview";
 import { GridLoader } from "@/components/GridLoader";
+import { NotFoundPage } from "@/pages/NotFoundPage";
+import { useDocumentMeta } from "@/lib/seo";
+import { useToast } from "@/components/Toast";
 
 interface PublicProfilePageProps {
   username: string;
@@ -26,6 +29,19 @@ export function PublicProfilePage({ username }: PublicProfilePageProps) {
       .finally(() => setLoaded(true));
   }, [username]);
 
+  // SEO / link-preview meta — uses profile's avatar as the OG image
+  // and falls back to a generic description while loading.
+  useDocumentMeta({
+    title: profile ? `@${profile.username}` : `@${username}`,
+    description: profile
+      ? profile.isPublic
+        ? `Explore @${profile.username}'s public collections on SquareShare.`
+        : `@${profile.username} on SquareShare.`
+      : undefined,
+    image: profile?.profilePicUrl ?? undefined,
+    type: "profile",
+  });
+
   if (!loaded) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
@@ -35,14 +51,7 @@ export function PublicProfilePage({ username }: PublicProfilePageProps) {
   }
 
   if (error || !profile) {
-    return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4">
-        <p className="text-muted-foreground">User not found</p>
-        <button onClick={() => navigate(-1)} className="text-sm text-foreground underline underline-offset-4">
-          Go back
-        </button>
-      </div>
-    );
+    return <NotFoundPage message={`@${username} doesn't exist`} />;
   }
 
   const initials = profile.username.slice(0, 2).toUpperCase();
@@ -76,6 +85,12 @@ export function PublicProfilePage({ username }: PublicProfilePageProps) {
             </div>
           )}
         </div>
+        {profile.isPublic && (
+          <div className="flex shrink-0 items-center gap-2">
+            <FollowButton />
+            <CopyLinkButton url={window.location.href} />
+          </div>
+        )}
       </div>
 
       {/* Private account message */}
@@ -123,5 +138,62 @@ export function PublicProfilePage({ username }: PublicProfilePageProps) {
         </div>
       )}
     </div>
+  );
+}
+
+function CopyLinkButton({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard API not available — graceful no-op
+    }
+  };
+
+  return (
+    <button
+      onClick={handleCopy}
+      className={cn(
+        "flex h-9 shrink-0 items-center gap-2 rounded-[--radius-card] border border-border px-3 text-sm transition-all duration-150",
+        copied
+          ? "border-foreground/30 bg-muted text-foreground"
+          : "text-muted-foreground hover:border-foreground/20 hover:text-foreground active:scale-95",
+      )}
+      aria-label="Copy link"
+    >
+      {copied ? <Check size={14} /> : <Link2 size={14} />}
+      <span className="hidden sm:inline">{copied ? "Copied!" : "Share"}</span>
+    </button>
+  );
+}
+
+function FollowButton() {
+  const { toast } = useToast();
+  const [following, setFollowing] = useState(false);
+
+  const handleClick = () => {
+    // Backend not wired yet — local-only optimistic toggle + toast.
+    setFollowing((v) => !v);
+    toast(following ? "Unfollowed" : "Following", "success");
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleClick}
+      className={cn(
+        "flex h-9 shrink-0 items-center gap-1.5 rounded-[--radius-pill] px-4 text-xs font-medium transition-all duration-150 active:scale-95",
+        following
+          ? "border border-border text-foreground hover:bg-muted"
+          : "bg-foreground text-accent-foreground hover:opacity-80",
+      )}
+    >
+      <UserPlus size={14} />
+      {following ? "Following" : "Follow"}
+    </button>
   );
 }

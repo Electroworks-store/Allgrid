@@ -86,11 +86,13 @@ export function ArtifactModal({ onSubmit, onClose, gridCols = 12, uploading = fa
       className="fixed inset-0 z-50 overflow-y-auto bg-foreground/40"
       onClick={onClose}
     >
-      <div className="flex min-h-full items-center justify-center p-4">
+      <div
+        className="flex min-h-full items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
+      >
       {/* Modal */}
       <div
         className={cn(
-          "relative w-full rounded-[--radius-card] border border-border bg-background p-6 shadow-lg",
+          "relative w-full rounded-[--radius-card] border border-border bg-background p-5 shadow-lg sm:p-6",
           rawImageUrl && !croppedUrl ? "max-w-2xl" : "max-w-md",
         )}
         onClick={(e) => e.stopPropagation()}
@@ -98,7 +100,7 @@ export function ArtifactModal({ onSubmit, onClose, gridCols = 12, uploading = fa
         {/* Close */}
         <button
           onClick={onClose}
-          className="absolute right-4 top-4 rounded-[--radius-pill] p-1 transition-colors hover:bg-muted"
+          className="absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-[--radius-pill] transition-colors hover:bg-muted active:scale-95"
           aria-label="Close"
         >
           <X size={18} />
@@ -174,8 +176,8 @@ export function ArtifactModal({ onSubmit, onClose, gridCols = 12, uploading = fa
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             className={cn(
-              "w-full rounded-[--radius-card] border border-border bg-background",
-              "px-3 py-2 text-sm placeholder:text-muted-foreground",
+              "h-11 w-full rounded-[--radius-card] border border-border bg-background",
+              "px-3 text-base placeholder:text-muted-foreground sm:text-sm",
               "outline-none transition-colors focus:border-foreground",
             )}
             autoFocus
@@ -189,7 +191,7 @@ export function ArtifactModal({ onSubmit, onClose, gridCols = 12, uploading = fa
             rows={3}
             className={cn(
               "w-full resize-none rounded-[--radius-card] border border-border bg-background",
-              "px-3 py-2 text-sm placeholder:text-muted-foreground",
+              "px-3 py-2.5 text-base placeholder:text-muted-foreground sm:text-sm",
               "outline-none transition-colors focus:border-foreground",
             )}
           />
@@ -207,7 +209,7 @@ export function ArtifactModal({ onSubmit, onClose, gridCols = 12, uploading = fa
             type="submit"
             disabled={!title.trim() || uploading}
             className={cn(
-              "relative flex w-full items-center justify-center gap-2 rounded-[--radius-pill] bg-foreground px-5 py-2.5",
+              "relative flex h-11 w-full items-center justify-center gap-2 rounded-[--radius-pill] bg-foreground px-5",
               "text-sm font-medium text-accent-foreground",
               "transition-opacity hover:opacity-80",
               "disabled:cursor-not-allowed disabled:opacity-40",

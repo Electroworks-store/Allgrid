@@ -65,7 +65,6 @@ export function useArtifacts(collectionId?: string | null) {
       return sorted.map(dtoToGridItem);
     },
     staleTime: 30_000,
-    placeholderData: (prev) => prev,
   });
 }
 

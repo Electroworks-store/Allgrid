@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate, useLocation, Link } from "react-router-dom";
-import { User, Settings, LayoutGrid } from "lucide-react";
+import { User, Settings, LayoutGrid, Layers } from "lucide-react";
+import { MobileCollectionSheet } from "@/components/MobileCollectionSheet";
 import { AuthPage } from "@/pages/AuthPage";
 import { GridPage } from "@/pages/GridPage";
 import { SettingsPage } from "@/pages/SettingsPage";
@@ -21,6 +22,9 @@ interface UserSession {
 
 export default function App() {
   const [user, setUser] = useState<UserSession | null>(null);
+  // True while Firebase is still determining auth state on initial load.
+  // Prevents the auth screen from flashing before the session is restored.
+  const [authReady, setAuthReady] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -45,37 +49,50 @@ export default function App() {
           setAuthToken(null);
           setUser(null);
           lastUidRef.current = null;
+          setAuthReady(true);
           return;
         }
         lastUidRef.current = fbUser.uid;
         const freshToken = await fbUser.getIdToken();
         setAuthToken(freshToken);
-        setUser((prev) => prev ? { ...prev, idToken: freshToken } : null);
+        // Restore session on page refresh (prev is null on first load)
+        setUser((prev) => prev
+          ? { ...prev, idToken: freshToken }
+          : { email: fbUser.email ?? "", idToken: freshToken },
+        );
       } else {
         // Firebase user signed out
         lastUidRef.current = null;
+        setUser(null);
       }
+      setAuthReady(true);
     });
     return unsubscribe;
   }, []);
   const [modalOpen, setModalOpen] = useState(false);
+  const [mobileCollectionsOpen, setMobileCollectionsOpen] = useState(false);
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
   const [activeCollectionName, setActiveCollectionName] = useState<string | null>(null);
   const [activeCollectionIsPublic, setActiveCollectionIsPublic] = useState(false);
   const [settingsTab, setSettingsTab] = useState<string | undefined>(undefined);
   const [currentUsername, setCurrentUsername] = useState<string | null>(null);
   const [currentProfilePic, setCurrentProfilePic] = useState<string | null>(null);
+  // True while the first userApi.me() call is in-flight after login/restore.
+  // During this window we must not route using isOwnProfile (it's always false).
+  const [usernameLoading, setUsernameLoading] = useState(false);
 
   // Fetch current user's data for URL construction & caching
   useEffect(() => {
     if (user) {
+      setUsernameLoading(true);
       userApi.me().then(u => {
         setCurrentUsername(u.username);
         setCurrentProfilePic(u.profilePicUrl ?? null);
-      }).catch(() => {});
+      }).catch(() => {}).finally(() => setUsernameLoading(false));
     } else {
       setCurrentUsername(null);
       setCurrentProfilePic(null);
+      setUsernameLoading(false);
     }
   }, [user?.email]);
 
@@ -126,10 +143,27 @@ export default function App() {
     }
   }, [location.pathname, user, currentUsername]);
 
+  // First-screen default: when a logged-in user lands on "/", send them
+  // to their own profile instead of the empty grid mashup state.
+  useEffect(() => {
+    if (!user || !currentUsername) return;
+    if (location.pathname === "/") {
+      navigate(`/${currentUsername}`, { replace: true });
+    }
+  }, [user, currentUsername, location.pathname, navigate]);
+
   const navigateTo = (page: "grid" | "settings" | "profile") => {
     if (page !== "settings") setSettingsTab(undefined);
     switch (page) {
-      case "grid": navigate("/"); break;
+      case "grid":
+        // Grid only makes sense with an active collection. Otherwise
+        // fall back to the user's profile (the new default home).
+        if (activeCollectionId && activeCollectionName && currentUsername) {
+          navigate(`/${currentUsername}/${encodeURIComponent(activeCollectionName)}`);
+        } else if (currentUsername) {
+          navigate(`/${currentUsername}`);
+        }
+        break;
       case "settings": navigate("/settings"); break;
       case "profile":
         if (currentUsername) navigate(`/${currentUsername}`);
@@ -153,8 +187,38 @@ export default function App() {
   if (location.pathname === "/community-guidelines") return <CommunityGuidelinesPage />;
   if (location.pathname === "/privacy-policy") return <PrivacyPolicyPage />;
 
+  // Wait for Firebase to determine auth state before showing anything.
+  if (!authReady) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center">
+        <div className="h-5 w-5 spinner rounded-full border-2 border-muted-foreground/25 border-t-foreground" />
+      </div>
+    );
+  }
+
   if (!user) {
     return <AuthPage onAuth={handleAuth} />;
+  }
+
+  // While resolving the username after login/restore, hold on any URL
+  // that looks like a user profile so we don't briefly show PublicProfilePage.
+  if (usernameLoading && urlParts.length >= 1 && !location.pathname.startsWith("/settings")) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center">
+        <div className="h-5 w-5 spinner rounded-full border-2 border-muted-foreground/25 border-t-foreground" />
+      </div>
+    );
+  }
+
+  // At the root path we immediately redirect to the user's profile
+  // (see effect above). Show a spinner instead of flashing the empty
+  // "all collections" grid while that redirect resolves.
+  if (location.pathname === "/") {
+    return (
+      <div className="flex min-h-dvh items-center justify-center">
+        <div className="h-5 w-5 spinner rounded-full border-2 border-muted-foreground/25 border-t-foreground" />
+      </div>
+    );
   }
 
   return (
@@ -186,10 +250,13 @@ export default function App() {
         }}
         activePage={activePage}
         onNavigate={navigateTo}
+        currentUsername={currentUsername}
       />
 
       {/* Main content — offset by sidebar on desktop, bottom nav on mobile */}
-      <main className="flex-1 pb-16 pl-0 md:pb-0 md:pl-[60px]">
+      <main
+        className="flex-1 pb-[calc(56px+env(safe-area-inset-bottom))] pl-0 md:pb-0 md:pl-[60px]"
+      >
         {activePage === "grid" ? (
           <GridPage
             modalOpen={modalOpen}
@@ -247,6 +314,16 @@ export default function App() {
           Grid
         </button>
         <button
+          onClick={() => setMobileCollectionsOpen(true)}
+          className={cn(
+            "flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] transition-colors",
+            "text-muted-foreground",
+          )}
+        >
+          <Layers size={20} />
+          Collections
+        </button>
+        <button
           onClick={() => navigateTo("profile")}
           className={cn(
             "flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] transition-colors",
@@ -286,6 +363,22 @@ export default function App() {
         </Link>
       </footer>
       )}
+
+      <MobileCollectionSheet
+        isOpen={mobileCollectionsOpen}
+        onClose={() => setMobileCollectionsOpen(false)}
+        activeCollectionId={activeCollectionId}
+        onSelectCollection={(id, name, isPublic) => {
+          setActiveCollectionId(id);
+          setActiveCollectionName(name);
+          setActiveCollectionIsPublic(isPublic);
+          if (currentUsername && name) {
+            navigate(`/${currentUsername}/${encodeURIComponent(name)}`);
+          }
+          setMobileCollectionsOpen(false);
+        }}
+        currentUsername={currentUsername}
+      />
     </div>
   );
 }

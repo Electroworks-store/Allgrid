@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { User, LogOut, Plus, Settings, Layers, MoreVertical } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { collectionApi } from "@/services/api";
+import { useToast } from "@/components/Toast";
 
 interface SidebarProps {
   userEmail: string;
@@ -12,6 +13,7 @@ interface SidebarProps {
   onSelectCollection: (id: string | null, name?: string, isPublic?: boolean) => void;
   activePage: "grid" | "settings" | "profile" | "public-profile" | "public-collection";
   onNavigate: (page: "grid" | "settings" | "profile") => void;
+  currentUsername?: string | null;
 }
 
 interface Collection {
@@ -23,7 +25,7 @@ interface Collection {
 const COLLAPSED_W = 60;
 const EXPANDED_W = 240;
 
-export function Sidebar({ userEmail, profilePic, onLogout, onAddArtifact, activeCollectionId, onSelectCollection, activePage, onNavigate }: SidebarProps) {
+export function Sidebar({ userEmail, profilePic, onLogout, onAddArtifact, activeCollectionId, onSelectCollection, activePage, onNavigate, currentUsername }: SidebarProps) {
   const [expanded, setExpanded] = useState(false);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -43,7 +45,7 @@ export function Sidebar({ userEmail, profilePic, onLogout, onAddArtifact, active
   const addCollection = () => {
     // Create a temporary local entry for inline editing
     const tempId = `temp-${Date.now()}`;
-    setCollections((prev) => [...prev, { id: tempId, name: "" }]);
+    setCollections((prev) => [...prev, { id: tempId, name: "", isPublic: false }]);
     setEditingId(tempId);
     if (!expanded) setExpanded(true);
   };
@@ -202,6 +204,7 @@ export function Sidebar({ userEmail, profilePic, onLogout, onAddArtifact, active
                 onSelect={() => onSelectCollection(col.id, col.name, col.isPublic)}
                 onStartEdit={() => setEditingId(col.id)}
                 onAddArtifact={() => onAddArtifact(col.id, col.name)}
+                currentUsername={currentUsername}
               />
             ))}
           </div>
@@ -256,6 +259,7 @@ function CollectionPill({
   onSelect,
   onStartEdit,
   onAddArtifact,
+  currentUsername,
 }: {
   collection: Collection;
   active: boolean;
@@ -265,10 +269,31 @@ function CollectionPill({
   onSelect: () => void;
   onStartEdit: () => void;
   onAddArtifact: () => void;
+  currentUsername?: string | null;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const { toast } = useToast();
+
+  const handleShare = async () => {
+    setMenuOpen(false);
+    if (!currentUsername || !collection.name) {
+      toast("Set a username in Settings before sharing.", "error");
+      return;
+    }
+    if (!collection.isPublic) {
+      toast("Make this collection public to share it.", "error");
+      return;
+    }
+    const url = `${window.location.origin}/${currentUsername}/${encodeURIComponent(collection.name)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast("Link copied to clipboard", "success");
+    } catch {
+      toast("Couldn't copy link", "error");
+    }
+  };
 
   useEffect(() => {
     if (editing) inputRef.current?.focus();
@@ -359,7 +384,7 @@ function CollectionPill({
           </button>
           <button
             className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-foreground hover:bg-muted"
-            onClick={() => setMenuOpen(false)}
+            onClick={handleShare}
           >
             Share
           </button>
